@@ -334,10 +334,10 @@ impl ChatCache {
 
     /// `None` if the chat cannot be fetched; the message is still shown, with its chat ID.
     async fn get(&mut self, chat_id: &str) -> Option<Chat> {
-        if let Some((at, chat)) = self.chats.get(chat_id) {
-            if at.elapsed() < Self::TTL {
-                return chat.clone();
-            }
+        if let Some((at, chat)) = self.chats.get(chat_id)
+            && at.elapsed() < Self::TTL
+        {
+            return chat.clone();
         }
         let chat = self.client.chat(chat_id, Some(0)).await.ok();
         self.chats.insert(chat_id.to_owned(), (Instant::now(), chat.clone()));

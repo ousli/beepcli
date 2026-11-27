@@ -223,10 +223,9 @@ fn render_details(chat: &Chat) -> String {
             .phone_number
             .as_deref()
             .filter(|ph| Some(*ph) != user.full_name.as_deref())
+            && user.display_name() != phone
         {
-            if user.display_name() != phone {
-                line.push_str(&format!("  {phone}"));
-            }
+            line.push_str(&format!("  {phone}"));
         }
         if user.is_self == Some(true) {
             line.push_str("  (you)");

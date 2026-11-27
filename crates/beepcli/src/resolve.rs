@@ -113,7 +113,7 @@ fn is_content(m: &Message) -> bool {
 }
 
 /// Case- and normalisation-insensitive form of a title (macOS and some networks use NFD).
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     s.nfc().collect::<String>().to_lowercase()
 }

@@ -65,6 +65,9 @@ pub enum Command {
     /// Show the end of a conversation, then new messages as they arrive
     Follow(FollowArgs),
 
+    /// Full-screen interface: chat list, live conversation and composer
+    Tui(TuiArgs),
+
     /// Send a message (Markdown), a reply or a file
     Send(SendArgs),
 
@@ -202,6 +205,31 @@ pub struct FollowArgs {
 
     #[command(flatten)]
     pub stream: StreamArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct TuiArgs {
+    /// Chat to open first (ID, local chat ID or title)
+    pub chat: Option<String>,
+
+    /// Inbox shown first (f switches it in the interface)
+    #[arg(long, value_enum, default_value_t = Inbox::Primary)]
+    pub inbox: Inbox,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+
+    /// Do not mark the open chat as read
+    #[arg(long)]
+    pub no_mark_read: bool,
+
+    /// Leave the mouse to the terminal (to select text) instead of the interface
+    #[arg(long)]
+    pub no_mouse: bool,
+
+    /// Poll the HTTP API instead of using the WebSocket
+    #[arg(long)]
+    pub poll: bool,
 }
 
 #[derive(Debug, Args)]

@@ -583,10 +583,10 @@ impl Seen {
         match self.map.insert(m.id.clone(), print) {
             None => {
                 self.order.push_back(m.id.clone());
-                if self.order.len() > Self::CAPACITY {
-                    if let Some(old) = self.order.pop_front() {
-                        self.map.remove(&old);
-                    }
+                if self.order.len() > Self::CAPACITY
+                    && let Some(old) = self.order.pop_front()
+                {
+                    self.map.remove(&old);
                 }
                 let recent = DateTime::parse_from_rfc3339(&m.timestamp)
                     .map(|t| t >= since - NEW_MESSAGE_GRACE)
