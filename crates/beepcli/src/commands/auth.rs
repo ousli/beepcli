@@ -4,7 +4,6 @@ use anyhow::{anyhow, bail};
 use beepcli_core::Error;
 use serde::Serialize;
 
-use super::print_json;
 use crate::context::Context;
 use crate::token::TokenSource;
 
@@ -29,8 +28,8 @@ pub async fn set(ctx: &Context, from_stdin: bool, no_verify: bool) -> anyhow::Re
 
     ctx.store.set(ctx.store_key(), &token)?;
 
-    if ctx.json {
-        print_json(&serde_json::json!({
+    if !ctx.output.is_human() {
+        ctx.output.print(&serde_json::json!({
             "saved": true,
             "baseUrl": ctx.client.base_url(),
             "verified": scopes.is_some(),
@@ -86,8 +85,8 @@ pub async fn status(ctx: &Context) -> anyhow::Result<i32> {
         }
     }
 
-    if ctx.json {
-        print_json(&status)?;
+    if !ctx.output.is_human() {
+        ctx.output.print(&status)?;
     } else if status.valid {
         println!(
             "✓ Authenticated to {} with a token from the {}",
@@ -109,8 +108,9 @@ pub async fn status(ctx: &Context) -> anyhow::Result<i32> {
 
 pub fn clear(ctx: &Context) -> anyhow::Result<i32> {
     let removed = ctx.store.delete(ctx.store_key())?;
-    if ctx.json {
-        print_json(&serde_json::json!({ "removed": removed, "baseUrl": ctx.client.base_url() }))?;
+    if !ctx.output.is_human() {
+        ctx.output
+            .print(&serde_json::json!({ "removed": removed, "baseUrl": ctx.client.base_url() }))?;
     } else if removed {
         println!("✓ Token removed from the system keychain for {}", ctx.client.base_url());
     } else {

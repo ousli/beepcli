@@ -2,11 +2,15 @@ mod cli;
 mod commands;
 mod config;
 mod context;
+mod format;
+mod output;
+mod resolve;
 mod token;
 
 use clap::Parser;
 
-use crate::cli::{AuthCommand, Cli, Command};
+use crate::cli::{ApiCommand, AuthCommand, ChatsCommand, Cli, Command, MessagesCommand};
+use crate::output::Output;
 
 #[tokio::main]
 async fn main() {
@@ -22,11 +26,29 @@ async fn main() {
 
 /// Runs the command and returns the process exit code.
 async fn run(cli: Cli) -> anyhow::Result<i32> {
-    let ctx = context::Context::load(cli.base_url.as_deref(), cli.json)?;
+    let output = Output::from_flags(cli.json, cli.template, cli.jq);
+    let ctx = context::Context::load(cli.base_url.as_deref(), output)?;
     match cli.command {
         Command::Auth(AuthCommand::Set { stdin, no_verify }) => commands::auth::set(&ctx, stdin, no_verify).await,
         Command::Auth(AuthCommand::Status) => commands::auth::status(&ctx).await,
         Command::Auth(AuthCommand::Clear) => commands::auth::clear(&ctx),
         Command::Doctor => commands::doctor::run(&ctx).await,
+        Command::Accounts => commands::accounts::run(&ctx).await,
+        Command::Chats(ChatsCommand::List(args)) => commands::chats::list(&ctx, args).await,
+        Command::Chats(ChatsCommand::Search {
+            query,
+            participants,
+            filter,
+            limit,
+        }) => commands::chats::search(&ctx, query, participants, filter, limit).await,
+        Command::Chats(ChatsCommand::Show { chat }) => commands::chats::show(&ctx, &chat).await,
+        Command::Messages(MessagesCommand::List { chat, limit, ids }) => {
+            commands::messages::list(&ctx, &chat, limit, ids).await
+        }
+        Command::Messages(MessagesCommand::Search(args)) => commands::messages::search(&ctx, args).await,
+        Command::Inbox(args) => commands::search::inbox(&ctx, args).await,
+        Command::Search { query } => commands::search::unified(&ctx, &query).await,
+        Command::Labels => commands::search::labels(&ctx).await,
+        Command::Api(ApiCommand::Get { path, query }) => commands::api::get(&ctx, &path, &query).await,
     }
 }

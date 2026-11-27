@@ -1,0 +1,98 @@
+{
+  "items": [
+    {
+      "id": "241392",
+      "chatID": "!discord_109876543210987654:beeper.com",
+      "accountID": "discordgo",
+      "senderID": "@discord_221590782384013314:beeper.com",
+      "senderName": "Kishan Bagaria",
+      "timestamp": "2025-08-28T11:04:29.621Z",
+      "sortKey": "455171049984",
+      "text": "The OAuth fix is deployed. Can you verify the desktop flow?",
+      "isSender": false,
+      "isUnread": false
+    },
+    {
+      "id": "241393",
+      "chatID": "!whatsapp_15550101002:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost",
+      "accountID": "local-whatsapp_ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc",
+      "senderID": "@15550101002:local-whatsapp.localhost",
+      "senderName": "Adam Van Ymeren",
+      "timestamp": "2025-08-28T14:22:15.432Z",
+      "sortKey": "455171050240",
+      "text": "Dinner at 7 still works for me.",
+      "isSender": false,
+      "isUnread": true
+    }
+  ],
+  "chats": {
+    "!discord_109876543210987654:beeper.com": {
+      "id": "!discord_109876543210987654:beeper.com",
+      "localChatID": "1229720",
+      "accountID": "discordgo",
+      "network": "Discord",
+      "title": "Beeper Client API",
+      "type": "group",
+      "participants": {
+        "items": [
+          {
+            "id": "@discord_221590782384013314:beeper.com",
+            "username": "kishan",
+            "fullName": "Kishan Bagaria",
+            "cannotMessage": false,
+            "isSelf": false
+          },
+          {
+            "id": "@discord_337451892017545216:beeper.com",
+            "username": "batuhanicoz",
+            "fullName": "Batuhan İçöz",
+            "cannotMessage": false,
+            "isSelf": true
+          }
+        ],
+        "hasMore": true,
+        "total": 6
+      },
+      "lastActivity": "2025-08-31T17:38:20.393Z",
+      "unreadCount": 0,
+      "isArchived": false,
+      "isMuted": false,
+      "isPinned": true
+    },
+    "!whatsapp_15550101002:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost": {
+      "id": "!whatsapp_15550101002:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost",
+      "localChatID": "1229721",
+      "accountID": "local-whatsapp_ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc",
+      "network": "WhatsApp",
+      "title": "Adam Van Ymeren",
+      "type": "single",
+      "participants": {
+        "items": [
+          {
+            "id": "@15550101002:local-whatsapp.localhost",
+            "phoneNumber": "+15550101002",
+            "fullName": "Adam Van Ymeren",
+            "cannotMessage": false,
+            "isSelf": false
+          },
+          {
+            "id": "@ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc:local-whatsapp.localhost",
+            "fullName": "Batuhan İçöz",
+            "cannotMessage": false,
+            "isSelf": true
+          }
+        ],
+        "hasMore": false,
+        "total": 2
+      },
+      "lastActivity": "2025-08-31T16:45:10.123Z",
+      "unreadCount": 2,
+      "isArchived": false,
+      "isMuted": true,
+      "isPinned": false
+    }
+  },
+  "hasMore": true,
+  "oldestCursor": "1756379069621",
+  "newestCursor": null
+}

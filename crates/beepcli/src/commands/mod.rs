@@ -1,7 +1,7 @@
+pub mod accounts;
+pub mod api;
 pub mod auth;
+pub mod chats;
 pub mod doctor;
-
-pub fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
-    Ok(())
-}
+pub mod messages;
+pub mod search;

@@ -1,0 +1,34 @@
+{
+  "id": "!whatsapp_15550101002:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost",
+  "localChatID": "5639",
+  "accountID": "local-whatsapp_ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc",
+  "network": "WhatsApp",
+  "title": "Kishan Bagaria",
+  "type": "single",
+  "participants": {
+    "items": [
+      {
+        "id": "@15550101002:local-whatsapp.localhost",
+        "phoneNumber": "+15550101002",
+        "fullName": "Kishan Bagaria",
+        "cannotMessage": false,
+        "isSelf": false
+      },
+      {
+        "id": "@ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc:local-whatsapp.localhost",
+        "fullName": "Batuhan İçöz",
+        "cannotMessage": false,
+        "isSelf": true
+      }
+    ],
+    "hasMore": false,
+    "total": 2
+  },
+  "lastActivity": "2026-05-05T20:11:54.000Z",
+  "unreadCount": 0,
+  "lastReadMessageSortKey": "455171049984",
+  "draft": null,
+  "isArchived": false,
+  "isMuted": false,
+  "isPinned": false
+}

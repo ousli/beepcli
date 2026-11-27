@@ -145,3 +145,218 @@ pub struct User {
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
+
+impl User {
+    /// Best human-readable name: full name, username, phone, email, then ID.
+    pub fn display_name(&self) -> &str {
+        [&self.full_name, &self.username, &self.phone_number, &self.email]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .find(|s| !s.is_empty())
+            .unwrap_or(&self.id)
+    }
+}
+
+/// Items with a stable ID, used to drop duplicates across pages.
+pub trait HasId {
+    fn id(&self) -> &str;
+}
+
+impl HasId for Chat {
+    fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+impl HasId for Message {
+    fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// One page of a cursor-paginated list.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub oldest_cursor: Option<String>,
+    #[serde(default)]
+    pub newest_cursor: Option<String>,
+}
+
+/// `GET /v1/messages/search`: messages plus the chats they belong to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageSearchPage {
+    #[serde(flatten)]
+    pub page: Page<Message>,
+    #[serde(default)]
+    pub chats: std::collections::HashMap<String, Chat>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chat {
+    pub id: String,
+    #[serde(rename = "localChatID", default, skip_serializing_if = "Option::is_none")]
+    pub local_chat_id: Option<String>,
+    #[serde(rename = "accountID")]
+    pub account_id: String,
+    #[serde(default)]
+    pub network: String,
+    #[serde(default)]
+    pub title: String,
+    /// `single` or `group`.
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub participants: Participants,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<String>,
+    #[serde(default)]
+    pub unread_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_mentions_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_archived: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_pinned: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_low_priority: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_marked_unread: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<Label>>,
+    /// Last message, only returned by `GET /v1/chats`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Box<Message>>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Chat {
+    /// Short ID for display and command arguments: the local chat ID when available.
+    pub fn short_id(&self) -> &str {
+        self.local_chat_id.as_deref().unwrap_or(&self.id)
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.kind == "group"
+    }
+
+    pub fn has_unread(&self) -> bool {
+        self.unread_count > 0 || self.is_marked_unread == Some(true)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Participants {
+    #[serde(default)]
+    pub items: Vec<User>,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Label {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    #[serde(rename = "chatID")]
+    pub chat_id: String,
+    #[serde(rename = "accountID")]
+    pub account_id: String,
+    #[serde(rename = "senderID")]
+    pub sender_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    pub timestamp: String,
+    pub sort_key: String,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_timestamp: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_sender: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_deleted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_hidden: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_unread: Option<bool>,
+    #[serde(rename = "linkedMessageID", default, skip_serializing_if = "Option::is_none")]
+    pub linked_message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Message {
+    pub fn is_from_me(&self) -> bool {
+        self.is_sender == Some(true)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    /// `img`, `video`, `audio` or `unknown`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_sticker: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_gif: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_voice_note: Option<bool>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reaction {
+    pub id: String,
+    #[serde(rename = "reactionKey")]
+    pub reaction_key: String,
+    #[serde(rename = "participantID")]
+    pub participant_id: String,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// `GET /v1/search`: top chats, groups and messages for a query.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnifiedSearch {
+    pub results: UnifiedSearchResults,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnifiedSearchResults {
+    #[serde(default)]
+    pub chats: Vec<Chat>,
+    #[serde(default)]
+    pub in_groups: Vec<Chat>,
+    pub messages: MessageSearchPage,
+}
