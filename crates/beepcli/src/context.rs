@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use beepcli_core::{Client, DEFAULT_BASE_URL};
 
 use crate::config::{self, Config};
+use crate::output::Output;
 use crate::token::{self, Keychain, ResolvedToken, SecretStore};
 
 /// Everything a command needs: resolved settings, token and API client.
 pub struct Context {
-    pub json: bool,
+    pub output: Output,
     pub config_path: Option<PathBuf>,
     /// Client authenticated with the resolved token, if any.
     pub client: Client,
@@ -17,7 +18,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn load(base_url_flag: Option<&str>, json: bool) -> anyhow::Result<Self> {
+    pub fn load(base_url_flag: Option<&str>, output: Output) -> anyhow::Result<Self> {
         let env = |name: &str| std::env::var(name).ok();
         let config_path = config::config_dir(env).map(|dir| dir.join("config.toml"));
         let config = match &config_path {
@@ -32,7 +33,7 @@ impl Context {
         let client = client.with_token(token.as_ref().ok().and_then(Option::as_ref).map(|t| t.token.clone()));
 
         Ok(Self {
-            json,
+            output,
             config_path,
             client,
             token,
@@ -51,7 +52,7 @@ impl Context {
     pub fn for_test(base_url: &str, token: Option<ResolvedToken>, store: Box<dyn SecretStore>) -> Self {
         let client = Client::new(base_url, token.as_ref().map(|t| t.token.clone())).unwrap();
         Self {
-            json: false,
+            output: Output::Human,
             config_path: None,
             client,
             token: Ok(token),

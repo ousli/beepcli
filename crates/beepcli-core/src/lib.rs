@@ -4,5 +4,7 @@ pub mod client;
 pub mod error;
 pub mod models;
 
-pub use client::{Client, DEFAULT_BASE_URL};
+pub use client::{
+    ChatSearch, Client, Cursor, DEFAULT_BASE_URL, Direction, MessageSearch, Query, paginate, paginate_where,
+};
 pub use error::{Error, Result};

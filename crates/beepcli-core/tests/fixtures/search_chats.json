@@ -1,0 +1,102 @@
+{
+  "items": [
+    {
+      "id": "!KPFTtZYWuERwib8T702N9IfqiCc:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost",
+      "localChatID": "1229391",
+      "accountID": "local-whatsapp_ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc",
+      "network": "WhatsApp",
+      "title": "Family Travel Planning",
+      "type": "group",
+      "participants": {
+        "items": [
+          {
+            "id": "@15550101002:local-whatsapp.localhost",
+            "phoneNumber": "+15550101002",
+            "fullName": "Kishan Bagaria",
+            "cannotMessage": false,
+            "isSelf": false
+          },
+          {
+            "id": "@15550101003:local-whatsapp.localhost",
+            "phoneNumber": "+15550101003",
+            "fullName": "Gerardo Rodrigez",
+            "cannotMessage": false,
+            "isSelf": false
+          }
+        ],
+        "hasMore": true,
+        "total": 5
+      },
+      "lastActivity": "2025-08-31T19:41:41.000Z",
+      "unreadCount": 3,
+      "lastReadMessageSortKey": "449706228480",
+      "isArchived": false,
+      "isMuted": false,
+      "isPinned": true
+    },
+    {
+      "id": "!discord_109876543210987654:beeper.com",
+      "localChatID": "1229078",
+      "accountID": "discordgo",
+      "network": "Discord",
+      "title": "Beeper Client API",
+      "type": "group",
+      "participants": {
+        "items": [
+          {
+            "id": "@discord_221590782384013314:beeper.com",
+            "username": "kishan",
+            "fullName": "Kishan Bagaria",
+            "cannotMessage": false,
+            "isSelf": false
+          },
+          {
+            "id": "@discord_854231905641922560:beeper.com",
+            "username": "mattwondra",
+            "fullName": "Matt Wondra",
+            "cannotMessage": false,
+            "isSelf": false
+          }
+        ],
+        "hasMore": true,
+        "total": 6
+      },
+      "lastActivity": "2025-08-31T18:05:20.648Z",
+      "unreadCount": 0,
+      "lastReadMessageSortKey": "449706782720",
+      "isArchived": true,
+      "isMuted": false,
+      "isPinned": false
+    },
+    {
+      "id": "!twitter_dm_photomatt:local-twitter.localhost",
+      "localChatID": "1228956",
+      "accountID": "local-twitter_ba_gUU1IHNGo_CsTZLp0vDFUYk9EuE",
+      "network": "X",
+      "title": "Matt Mullenweg",
+      "type": "single",
+      "participants": {
+        "items": [
+          {
+            "id": "@photomatt:local-twitter.localhost",
+            "username": "photomatt",
+            "fullName": "Matt Mullenweg",
+            "cannotMessage": false,
+            "isSelf": false
+          }
+        ],
+        "hasMore": false,
+        "total": 2
+      },
+      "lastActivity": "2025-08-31T12:30:15.123Z",
+      "unreadCount": 1,
+      "lastReadMessageSortKey": "449705982340",
+      "isArchived": false,
+      "isMuted": true,
+      "isPinned": false
+    }
+  ],
+  "hasMore": true,
+  "oldestCursor": "eyJ0cyI6MTc1NjY2NzEyMDY0OCwiaWQiOiIhS1BGVHRaWVd1RVJ3aWI4VDcwMjlOSWZxaUNjOmJhX0V2WURCQnNamlFSd0F5M1VPU1dxRzBMdVRWa2MiLCJzY29yZSI6MTJ9",
+  "newestCursor": "eyJ0cyI6MTc1NjY2OTMwMTAwMCwiaWQiOiIhblplWDdkZDY3X1JhUG5tV0dKSWpVa1Yyc3ZFOmJhX3NYZjBhZG5icjI4Ny5sb2NhbC10ZWxlZ3JhbS5sb2NhbGhvc3QiLCJzY29yZSI6MTAuNX0="
+}

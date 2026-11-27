@@ -9,8 +9,8 @@ pub enum Error {
     )]
     Unreachable {
         base_url: String,
-        #[source]
-        source: reqwest::Error,
+        /// Not exposed as `source` so that the user-facing message stays short.
+        cause: reqwest::Error,
     },
 
     #[error("no access token configured (run `beepcli auth set`)")]
@@ -18,6 +18,9 @@ pub enum Error {
 
     #[error("access token rejected by Beeper Desktop: {message}")]
     Unauthorized { message: String },
+
+    #[error("not found: {message}")]
+    NotFound { message: String },
 
     #[error("Beeper Desktop API error {status} ({code}): {message}")]
     Api { status: u16, code: String, message: String },

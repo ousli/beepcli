@@ -1,7 +1,6 @@
 use beepcli_core::Error;
 use serde::Serialize;
 
-use super::print_json;
 use crate::context::Context;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -33,8 +32,9 @@ pub async fn run(ctx: &Context) -> anyhow::Result<i32> {
     let checks = run_checks(ctx).await;
     let failed = checks.iter().any(|c| c.level == Level::Fail);
 
-    if ctx.json {
-        print_json(&serde_json::json!({ "ok": !failed, "checks": checks }))?;
+    if !ctx.output.is_human() {
+        ctx.output
+            .print(&serde_json::json!({ "ok": !failed, "checks": checks }))?;
     } else {
         if let Some(path) = &ctx.config_path {
             println!("  config     {}", path.display());

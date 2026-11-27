@@ -1,0 +1,58 @@
+{
+  "items": [
+    {
+      "id": "!whatsapp_15550101002:ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc.local-whatsapp.localhost",
+      "localChatID": "5639",
+      "accountID": "local-whatsapp_ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc",
+      "network": "WhatsApp",
+      "title": "Kishan Bagaria",
+      "type": "single",
+      "participants": {
+        "items": [
+          {
+            "id": "@15550101002:local-whatsapp.localhost",
+            "phoneNumber": "+15550101002",
+            "fullName": "Kishan Bagaria",
+            "cannotMessage": false,
+            "isSelf": false
+          },
+          {
+            "id": "@ba_EvYDBBsZbRQAy3UOSWqG0LuTVkc:local-whatsapp.localhost",
+            "fullName": "Batuhan İçöz",
+            "cannotMessage": false,
+            "isSelf": true
+          }
+        ],
+        "hasMore": false,
+        "total": 2
+      },
+      "lastActivity": "2026-05-05T20:11:54.000Z",
+      "unreadCount": 0,
+      "lastReadMessageSortKey": "455171049984",
+      "draft": null,
+      "isArchived": false,
+      "isMuted": false,
+      "isPinned": false,
+      "preview": {
+        "id": "241392",
+        "sortKey": "455171049984",
+        "chatID": "!discord_109876543210987654:beeper.com",
+        "accountID": "discordgo",
+        "senderID": "@discord_221590782384013314:beeper.com",
+        "senderName": "Kishan Bagaria",
+        "timestamp": "2026-05-05T20:20:12.497Z",
+        "type": "TEXT",
+        "text": "The OAuth fix is deployed. Can you verify the desktop flow?",
+        "isSender": false,
+        "isDeleted": false,
+        "mentions": [
+          "@discord_337451892017545216:beeper.com"
+        ],
+        "isUnread": false
+      }
+    }
+  ],
+  "hasMore": true,
+  "oldestCursor": "1714939914000",
+  "newestCursor": "1714939914000"
+}

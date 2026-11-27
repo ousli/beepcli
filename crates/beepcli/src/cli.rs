@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
 #[command(name = "beepcli", version, about = "Terminal client for Beeper Desktop")]
@@ -8,8 +8,16 @@ pub struct Cli {
     pub base_url: Option<String>,
 
     /// Print machine-readable JSON
-    #[arg(long, global = true)]
+    #[arg(long, global = true, conflicts_with = "template")]
     pub json: bool,
+
+    /// Render each result with a minijinja template, e.g. '{{ title }} ({{ unreadCount }})'
+    #[arg(long, global = true, value_name = "TEMPLATE", conflicts_with = "jq")]
+    pub template: Option<String>,
+
+    /// Filter the JSON output with a jq expression, e.g. '.[] | .title'
+    #[arg(long, global = true, value_name = "FILTER")]
+    pub jq: Option<String>,
 
     #[command(subcommand)]
     pub command: Command,
@@ -23,6 +31,256 @@ pub enum Command {
 
     /// Check that Beeper Desktop, the token and the accounts are ready
     Doctor,
+
+    /// List connected messaging accounts
+    Accounts,
+
+    /// List, search and inspect chats
+    #[command(subcommand)]
+    Chats(ChatsCommand),
+
+    /// Read and search messages
+    #[command(subcommand)]
+    Messages(MessagesCommand),
+
+    /// Show chats with unread messages
+    Inbox(InboxArgs),
+
+    /// Search chats, groups and messages at once
+    Search { query: String },
+
+    /// List chat labels
+    Labels,
+
+    /// Call the Beeper Desktop API directly
+    #[command(subcommand)]
+    Api(ApiCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ChatsCommand {
+    /// List chats, most recent activity first
+    #[command(visible_alias = "ls")]
+    List(ChatsListArgs),
+
+    /// Search chats by title, or by participant with --participants
+    Search {
+        query: String,
+
+        /// Match participant names instead of chat titles
+        #[arg(long)]
+        participants: bool,
+
+        #[command(flatten)]
+        filter: AccountFilter,
+
+        /// Maximum number of chats
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+
+    /// Show chat details and participants
+    Show {
+        /// Chat ID, local chat ID or title
+        chat: String,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct ChatsListArgs {
+    /// Maximum number of chats
+    #[arg(short = 'n', long, default_value_t = 25)]
+    pub limit: usize,
+
+    /// Only chats with unread messages
+    #[arg(long)]
+    pub unread: bool,
+
+    /// Only chats in this inbox
+    #[arg(long, value_enum)]
+    pub inbox: Option<Inbox>,
+
+    /// Only direct chats or only groups
+    #[arg(long = "type", value_enum)]
+    pub kind: Option<ChatKind>,
+
+    /// Only chats with this label (name or ID)
+    #[arg(long)]
+    pub label: Option<String>,
+
+    /// Exclude muted chats
+    #[arg(long)]
+    pub no_muted: bool,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+}
+
+#[derive(Debug, Args)]
+pub struct AccountFilter {
+    /// Only this account (account ID or network name, repeatable)
+    #[arg(short, long = "account", value_name = "ACCOUNT")]
+    pub accounts: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct InboxArgs {
+    /// Maximum number of chats
+    #[arg(short = 'n', long, default_value_t = 50)]
+    pub limit: usize,
+
+    /// Inbox to show
+    #[arg(long, value_enum, default_value_t = Inbox::Primary)]
+    pub inbox: Inbox,
+
+    /// Exclude muted chats
+    #[arg(long)]
+    pub no_muted: bool,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Inbox {
+    Primary,
+    LowPriority,
+    Archive,
+}
+
+impl Inbox {
+    /// Server-side `inbox` filter. The primary inbox is filtered client-side instead
+    /// ([`Inbox::keeps`]): Beeper's `inbox=primary` leaves out some networks' chats (e.g. Snapchat).
+    pub fn server_filter(self) -> Option<&'static str> {
+        match self {
+            Self::Primary => None,
+            Self::LowPriority => Some("low-priority"),
+            Self::Archive => Some("archive"),
+        }
+    }
+
+    pub fn keeps(self, chat: &beepcli_core::models::Chat) -> bool {
+        match self {
+            Self::Primary => chat.is_primary(),
+            Self::LowPriority | Self::Archive => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ChatKind {
+    Single,
+    Group,
+}
+
+impl ChatKind {
+    pub fn as_api(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Group => "group",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MessagesCommand {
+    /// Show the latest messages of a chat, oldest first
+    #[command(visible_alias = "ls")]
+    List {
+        /// Chat ID, local chat ID or title
+        chat: String,
+
+        /// Number of messages
+        #[arg(short = 'n', long, default_value_t = 30)]
+        limit: usize,
+
+        /// Show message IDs
+        #[arg(long)]
+        ids: bool,
+    },
+
+    /// Search messages across all chats
+    Search(MessagesSearchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct MessagesSearchArgs {
+    /// Words to search for (literal match, all words must appear)
+    pub query: Option<String>,
+
+    /// Only in this chat (ID, local ID or title, repeatable)
+    #[arg(short, long = "chat", value_name = "CHAT")]
+    pub chats: Vec<String>,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+
+    /// `me`, `others` or a user ID
+    #[arg(long)]
+    pub sender: Option<String>,
+
+    /// Only messages after this date (YYYY-MM-DD, RFC 3339 or 30m/2h/7d/4w ago)
+    #[arg(long, value_name = "DATE")]
+    pub after: Option<String>,
+
+    /// Only messages before this date
+    #[arg(long, value_name = "DATE")]
+    pub before: Option<String>,
+
+    /// Only messages with this kind of media (repeatable)
+    #[arg(long, value_enum)]
+    pub media: Vec<Media>,
+
+    /// Only direct chats or only groups
+    #[arg(long = "type", value_enum)]
+    pub kind: Option<ChatKind>,
+
+    /// Include low-priority chats
+    #[arg(long)]
+    pub low_priority: bool,
+
+    /// Maximum number of messages
+    #[arg(short = 'n', long, default_value_t = 20)]
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Media {
+    Any,
+    Image,
+    Video,
+    Link,
+    File,
+}
+
+impl Media {
+    pub fn as_api(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Image => "image",
+            Self::Video => "video",
+            Self::Link => "link",
+            Self::File => "file",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ApiCommand {
+    /// GET an API path and print the JSON response, e.g. `beepcli api get /v1/chats -q limit=5`
+    Get {
+        path: String,
+
+        /// Query parameter as key=value (repeatable)
+        #[arg(short, long = "query", value_name = "KEY=VALUE", value_parser = parse_key_value)]
+        query: Vec<(String, String)>,
+    },
+}
+
+fn parse_key_value(s: &str) -> Result<(String, String), String> {
+    s.split_once('=')
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .ok_or_else(|| format!("expected KEY=VALUE, got `{s}`"))
 }
 
 #[derive(Debug, Subcommand)]
@@ -55,5 +313,39 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn output_flags_are_exclusive() {
+        assert!(Cli::try_parse_from(["beepcli", "accounts", "--json", "--template", "x"]).is_err());
+        assert!(Cli::try_parse_from(["beepcli", "accounts", "--json", "--jq", "."]).is_ok());
+        assert!(Cli::try_parse_from(["beepcli", "accounts", "--template", "x", "--jq", "."]).is_err());
+        assert!(Cli::try_parse_from(["beepcli", "--jq", ".", "accounts"]).is_ok());
+    }
+
+    #[test]
+    fn primary_inbox_is_filtered_client_side() {
+        let chat = |archived: bool, low: bool| -> beepcli_core::models::Chat {
+            serde_json::from_value(
+                serde_json::json!({"id": "!c:x", "accountID": "snapchat", "network": "Snapchat",
+                "title": "t", "type": "single", "unreadCount": 1, "isArchived": archived, "isLowPriority": low}),
+            )
+            .unwrap()
+        };
+        assert_eq!(Inbox::Primary.server_filter(), None);
+        assert_eq!(Inbox::Archive.server_filter(), Some("archive"));
+        assert!(Inbox::Primary.keeps(&chat(false, false)));
+        assert!(!Inbox::Primary.keeps(&chat(true, false)));
+        assert!(!Inbox::Primary.keeps(&chat(false, true)));
+    }
+
+    #[test]
+    fn api_query_pairs() {
+        let cli = Cli::try_parse_from(["beepcli", "api", "get", "/v1/chats", "-q", "limit=5", "-q", "a=b=c"]).unwrap();
+        let Command::Api(ApiCommand::Get { query, .. }) = cli.command else {
+            panic!("wrong command")
+        };
+        assert_eq!(query, [("limit".into(), "5".into()), ("a".into(), "b=c".into())]);
+        assert!(Cli::try_parse_from(["beepcli", "api", "get", "/v1/chats", "-q", "nokey"]).is_err());
     }
 }
