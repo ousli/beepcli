@@ -365,3 +365,49 @@ pub struct UnifiedSearchResults {
     pub in_groups: Vec<Chat>,
     pub messages: MessageSearchPage,
 }
+
+/// Body of `POST /v1/chats/{chatID}/messages`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SendMessage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(rename = "replyToMessageID", skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<AttachmentInput>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AttachmentInput {
+    #[serde(rename = "uploadID")]
+    pub upload_id: String,
+}
+
+/// Response of `POST /v1/chats/{chatID}/messages`: the message is still being sent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SentMessage {
+    /// Chat the message was sent to (a member chat when sending to a merged chat).
+    #[serde(rename = "chatID")]
+    pub chat_id: String,
+    /// Resolves to the final message with [`crate::Client::message`].
+    #[serde(rename = "pendingMessageID")]
+    pub pending_message_id: String,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Response of `POST /v1/assets/upload`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Upload {
+    #[serde(rename = "uploadID", default, skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}

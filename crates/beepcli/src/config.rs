@@ -7,6 +7,9 @@ use serde::Deserialize;
 #[derive(Debug, Default, Deserialize)]
 pub struct Config {
     pub base_url: Option<String>,
+    /// Refuse every command that sends or changes something.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 impl Config {
@@ -68,10 +71,11 @@ mod tests {
         assert!(Config::load(&path).unwrap().base_url.is_none());
 
         std::fs::write(&path, "base_url = \"http://127.0.0.1:9999\"\nfuture_option = true\n").unwrap();
-        assert_eq!(
-            Config::load(&path).unwrap().base_url.as_deref(),
-            Some("http://127.0.0.1:9999")
-        );
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:9999"));
+        assert!(!config.read_only);
+        std::fs::write(&path, "read_only = true\n").unwrap();
+        assert!(Config::load(&path).unwrap().read_only);
 
         std::fs::write(&path, "base_url = 3").unwrap();
         assert!(Config::load(&path).is_err());

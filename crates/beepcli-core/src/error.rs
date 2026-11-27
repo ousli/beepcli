@@ -41,6 +41,14 @@ pub enum Error {
     #[error("WebSocket error: {0}")]
     WebSocket(String),
 
+    #[error(
+        "read-only mode: refusing to {action} (disable --read-only, BEEPCLI_READ_ONLY or `read_only` in the config file)"
+    )]
+    ReadOnly { action: String },
+
+    #[error("upload failed: {0}")]
+    Upload(String),
+
     #[error("invalid base URL `{0}` (expected http:// or https://)")]
     InvalidBaseUrl(String),
 }

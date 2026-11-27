@@ -18,7 +18,8 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn load(base_url_flag: Option<&str>, output: Output) -> anyhow::Result<Self> {
+    /// `read_only`: from `--read-only` or `BEEPCLI_READ_ONLY`; the config file can also enable it.
+    pub fn load(base_url_flag: Option<&str>, read_only: bool, output: Output) -> anyhow::Result<Self> {
         let env = |name: &str| std::env::var(name).ok();
         let config_path = config::config_dir(env).map(|dir| dir.join("config.toml"));
         let config = match &config_path {
@@ -30,7 +31,9 @@ impl Context {
         let client = Client::new(base_url, None)?;
         let store: Box<dyn SecretStore> = Box::new(Keychain);
         let token = token::resolve(env, store.as_ref(), client.base_url()).map_err(|e| format!("{e:#}"));
-        let client = client.with_token(token.as_ref().ok().and_then(Option::as_ref).map(|t| t.token.clone()));
+        let client = client
+            .with_token(token.as_ref().ok().and_then(Option::as_ref).map(|t| t.token.clone()))
+            .read_only(read_only || config.read_only);
 
         Ok(Self {
             output,
