@@ -4,14 +4,14 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read-only and real-time commands work; write and TUI are next.
+> **Status: early development.** Setup, read, real-time and write commands work; desktop control and TUI are next.
 
 ## Roadmap
 
 - [x] Setup: token in the system keychain, `doctor`
 - [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
 - [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
-- [ ] Write: send, reply, react, edit, `--read-only` safety
+- [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
 - [ ] Desktop control: focus, pre-filled drafts, reminders, bulk archive
 - [ ] Interactive TUI with live inbox and conversation
 - [ ] Local SQLite index for fast search
@@ -76,6 +76,12 @@ cargo install --path crates/beepcli
 | `beepcli tail [CHAT]... [-a ACCOUNT] [--no-muted] [--raw] [STREAM]` | New messages from all chats (or only these) as they arrive, one line each |
 | `beepcli follow CHAT [-n 10] [--ids] [STREAM]` | The last messages of a chat, then new ones as they arrive |
 
+| `beepcli send CHAT [TEXT...] [-f FILE] [-r MESSAGE] [-y]` | Send a message (Markdown), optionally as a reply or with a file; `-` reads the text from stdin |
+| `beepcli edit CHAT MESSAGE TEXT... [-y]` | Edit one of my messages |
+| `beepcli delete CHAT MESSAGE [--for-me] [-y]` | Delete a message, for everyone by default |
+| `beepcli react CHAT MESSAGE REACTION [--remove]` | Add (or remove) a reaction: an emoji or a shortcode |
+| `beepcli mark-read CHAT...` / `beepcli mark-unread CHAT...` | Mark chats as read or unread |
+
 `STREAM` options: `--incoming` (hide my messages), `--all-events` (also reactions and other updates,
 chat changes), `--poll` (HTTP polling instead of the WebSocket), `--poll-interval SECONDS` (default 3),
 `-c/--count N` (stop after N items). Edited messages are marked `✎`, other updates `·`. Stop with Ctrl-C.
@@ -86,6 +92,9 @@ Arguments:
   Titles are case- and accent-normalisation-insensitive. An exact title wins; when several chats share it,
   read commands use the most recently active one and say so on stderr. Otherwise the search must return a
   single chat, or the candidates are listed.
+  Commands that change something require a title that matches a single chat.
+- `MESSAGE`: a message ID (shown by `messages list --ids` and `follow --ids`) or `last`: my latest
+  message for `edit` and `delete`, the latest message from someone else for `send -r` and `react`.
 - `ACCOUNT` (`-a`, repeatable): an account ID or a network name (`whatsapp`, `instagram`…).
 - `DATE`: `2026-05-01` (local midnight), RFC 3339, or a duration ago: `30m`, `2h`, `7d`, `4w`.
 
@@ -117,6 +126,22 @@ beepcli tail --incoming --jq '"\(.chat.title): \(.text)"'
 beepcli follow "Family" -n 20
 ```
 
+### Safety
+
+- `send`, `edit` and `delete` show what they are about to do and ask `[y/N]` on the terminal (even when
+  the text comes from a pipe). Without a terminal (scripts, cron), pass `-y/--yes`.
+- Read-only mode refuses every command that sends or changes something, before any request:
+  `--read-only`, `BEEPCLI_READ_ONLY=1` or `read_only = true` in the config file.
+- Beeper recommends personal use only: networks may restrict accounts that send too much.
+
+```sh
+beepcli send "Alice" "On my way, **10 min**"
+beepcli send 1234 -r last "Sounds good" -y
+git log -1 --format=%B | beepcli send 1234 - -y
+beepcli send 1234 -f ~/Pictures/photo.jpg "Look!"
+beepcli react 1234 last 👍
+```
+
 ### Real time
 
 The Beeper WebSocket API is experimental: `tail` and `follow` use it when available and otherwise fall
@@ -129,6 +154,7 @@ stderr. Only `http://` API URLs support the WebSocket (no `wss://`).
 | Setting | Flag | Environment | Config file |
 | --- | --- | --- | --- |
 | API URL | `--base-url` | `BEEPCLI_BASE_URL` | `base_url = "http://localhost:23373"` |
+| Read-only mode | `--read-only` | `BEEPCLI_READ_ONLY=1` | `read_only = true` |
 | Token | — | `BEEPCLI_TOKEN`, then `BEEPER_ACCESS_TOKEN` | system keychain (`beepcli auth set`) |
 
 Precedence: flag > environment > config file > default. Environment tokens override the keychain,

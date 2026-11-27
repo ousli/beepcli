@@ -1,4 +1,7 @@
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+use clap::builder::BoolishValueParser;
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
 #[command(name = "beepcli", version, about = "Terminal client for Beeper Desktop")]
@@ -18,6 +21,10 @@ pub struct Cli {
     /// Filter the JSON output with a jq expression, e.g. '.[] | .title'
     #[arg(long, global = true, value_name = "FILTER")]
     pub jq: Option<String>,
+
+    /// Refuse every command that sends or changes something
+    #[arg(long, global = true, env = "BEEPCLI_READ_ONLY", action = ArgAction::SetTrue, value_parser = BoolishValueParser::new())]
+    pub read_only: bool,
 
     #[command(subcommand)]
     pub command: Command,
@@ -57,6 +64,24 @@ pub enum Command {
 
     /// Show the end of a conversation, then new messages as they arrive
     Follow(FollowArgs),
+
+    /// Send a message (Markdown), a reply or a file
+    Send(SendArgs),
+
+    /// Edit one of my messages
+    Edit(EditArgs),
+
+    /// Delete a message
+    Delete(DeleteArgs),
+
+    /// Add or remove a reaction
+    React(ReactArgs),
+
+    /// Mark chats as read
+    MarkRead(MarkArgs),
+
+    /// Mark chats as unread
+    MarkUnread(MarkArgs),
 
     /// Call the Beeper Desktop API directly
     #[command(subcommand)]
@@ -195,6 +220,89 @@ fn parse_interval(s: &str) -> Result<f64, String> {
         Ok(v) if (0.5..=3600.0).contains(&v) => Ok(v),
         _ => Err("expected a number of seconds between 0.5 and 3600".into()),
     }
+}
+
+#[derive(Debug, Args)]
+pub struct SendArgs {
+    /// Chat ID, local chat ID or title (titles must match a single chat)
+    pub chat: String,
+
+    /// Message text, Markdown allowed; `-` reads it from standard input
+    #[arg(value_name = "TEXT")]
+    pub text: Vec<String>,
+
+    /// Attach this file (the text, if any, becomes its caption)
+    #[arg(short, long, value_name = "PATH")]
+    pub file: Option<PathBuf>,
+
+    /// Reply to this message: an ID (see `messages list --ids`) or `last` (latest message from someone else)
+    #[arg(short, long, value_name = "MESSAGE")]
+    pub reply_to: Option<String>,
+
+    #[command(flatten)]
+    pub confirm: ConfirmArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    /// Chat ID, local chat ID or title
+    pub chat: String,
+
+    /// Message ID, or `last` for my latest message
+    pub message: String,
+
+    /// New text, Markdown allowed; `-` reads it from standard input
+    #[arg(value_name = "TEXT", required = true)]
+    pub text: Vec<String>,
+
+    #[command(flatten)]
+    pub confirm: ConfirmArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct DeleteArgs {
+    /// Chat ID, local chat ID or title
+    pub chat: String,
+
+    /// Message ID, or `last` for my latest message
+    pub message: String,
+
+    /// Delete it only for me (when the network supports it), not for everyone
+    #[arg(long)]
+    pub for_me: bool,
+
+    #[command(flatten)]
+    pub confirm: ConfirmArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct ReactArgs {
+    /// Chat ID, local chat ID or title
+    pub chat: String,
+
+    /// Message ID, or `last` for the latest message from someone else
+    pub message: String,
+
+    /// Emoji or shortcode, e.g. 👍 or :thumbsup:
+    pub reaction: String,
+
+    /// Remove my reaction instead of adding it
+    #[arg(long)]
+    pub remove: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct MarkArgs {
+    /// Chat IDs, local chat IDs or titles
+    #[arg(value_name = "CHAT", required = true)]
+    pub chats: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ConfirmArgs {
+    /// Do not ask for confirmation (required when no terminal is available)
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Args)]
@@ -395,6 +503,29 @@ mod tests {
         assert!(Cli::try_parse_from(["beepcli", "accounts", "--json", "--jq", "."]).is_ok());
         assert!(Cli::try_parse_from(["beepcli", "accounts", "--template", "x", "--jq", "."]).is_err());
         assert!(Cli::try_parse_from(["beepcli", "--jq", ".", "accounts"]).is_ok());
+    }
+
+    #[test]
+    fn write_arguments() {
+        let cli = Cli::try_parse_from(["beepcli", "send", "Bob", "hello", "there", "-r", "last", "-y"]).unwrap();
+        let Command::Send(args) = cli.command else {
+            panic!("wrong command")
+        };
+        assert_eq!(
+            (args.text.join(" "), args.reply_to.as_deref()),
+            ("hello there".into(), Some("last"))
+        );
+        assert!(args.confirm.yes && !cli.read_only);
+        assert!(
+            Cli::try_parse_from(["beepcli", "edit", "Bob", "42"]).is_err(),
+            "edit needs a text"
+        );
+        assert!(Cli::try_parse_from(["beepcli", "mark-read"]).is_err());
+        assert!(
+            Cli::try_parse_from(["beepcli", "send", "Bob", "x", "--read-only"])
+                .unwrap()
+                .read_only
+        );
     }
 
     #[test]

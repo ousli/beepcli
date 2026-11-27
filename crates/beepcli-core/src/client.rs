@@ -1,11 +1,16 @@
 use std::time::Duration;
 
-use reqwest::{Method, StatusCode};
+use reqwest::{Method, RequestBuilder, StatusCode};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 use url::Url;
 
 use crate::error::{Error, ErrorBody, Result};
-use crate::models::{Account, Chat, HasId, Info, Label, Message, MessageSearchPage, Page, TokenInfo, UnifiedSearch};
+use crate::models::{
+    Account, Chat, HasId, Info, Label, Message, MessageSearchPage, Page, SendMessage, SentMessage, TokenInfo,
+    UnifiedSearch, Upload,
+};
 
 pub const DEFAULT_BASE_URL: &str = "http://localhost:23373";
 
@@ -190,6 +195,7 @@ pub struct Client {
     http: reqwest::Client,
     base_url: Url,
     token: Option<String>,
+    read_only: bool,
 }
 
 impl Client {
@@ -205,6 +211,7 @@ impl Client {
             http,
             base_url,
             token: token.filter(|t| !t.is_empty()),
+            read_only: false,
         })
     }
 
@@ -214,7 +221,19 @@ impl Client {
             http: self.http.clone(),
             base_url: self.base_url.clone(),
             token: token.filter(|t| !t.is_empty()),
+            read_only: self.read_only,
         }
+    }
+
+    /// Returns a copy of this client that refuses every request that changes something
+    /// ([`Error::ReadOnly`]), before sending it.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// Base URL without trailing slash, e.g. `http://localhost:23373`.
@@ -318,6 +337,142 @@ impl Client {
             .await
     }
 
+    /// `GET /v1/chats/{chatID}/messages/{messageID}`. Also accepts a pending message ID.
+    pub async fn message(&self, chat_id: &str, message_id: &str) -> Result<Message> {
+        self.get(&["v1", "chats", chat_id, "messages", message_id], Query::new(), true)
+            .await
+    }
+
+    /// `POST /v1/chats/{chatID}/messages`. Text is Markdown; the network confirms the send later.
+    pub async fn send_message(&self, chat_id: &str, message: &SendMessage) -> Result<SentMessage> {
+        self.write(
+            Method::POST,
+            &["v1", "chats", chat_id, "messages"],
+            Query::new(),
+            Some(message),
+            "send a message",
+        )
+        .await
+    }
+
+    /// `PUT /v1/chats/{chatID}/messages/{messageID}`. Messages with attachments cannot be edited.
+    pub async fn edit_message(&self, chat_id: &str, message_id: &str, text: &str) -> Result<Message> {
+        let body = json!({ "text": text });
+        self.write(
+            Method::PUT,
+            &["v1", "chats", chat_id, "messages", message_id],
+            Query::new(),
+            Some(&body),
+            "edit a message",
+        )
+        .await
+    }
+
+    /// `DELETE /v1/chats/{chatID}/messages/{messageID}`. `for_everyone: false` deletes it only for me,
+    /// when the network supports it.
+    pub async fn delete_message(&self, chat_id: &str, message_id: &str, for_everyone: bool) -> Result<()> {
+        let q = vec![("forEveryone", for_everyone.to_string())];
+        self.write::<(), ()>(
+            Method::DELETE,
+            &["v1", "chats", chat_id, "messages", message_id],
+            q,
+            None,
+            "delete a message",
+        )
+        .await
+    }
+
+    /// `POST /v1/chats/{chatID}/messages/{messageID}/reactions`. `key`: an emoji or a shortcode.
+    pub async fn add_reaction(&self, chat_id: &str, message_id: &str, key: &str) -> Result<serde_json::Value> {
+        let body = json!({ "reactionKey": key });
+        let segments = ["v1", "chats", chat_id, "messages", message_id, "reactions"];
+        self.write(Method::POST, &segments, Query::new(), Some(&body), "react to a message")
+            .await
+    }
+
+    /// `DELETE /v1/chats/{chatID}/messages/{messageID}/reactions/{reactionKey}`: removes my reaction.
+    pub async fn remove_reaction(&self, chat_id: &str, message_id: &str, key: &str) -> Result<serde_json::Value> {
+        let segments = ["v1", "chats", chat_id, "messages", message_id, "reactions", key];
+        self.write::<(), _>(Method::DELETE, &segments, Query::new(), None, "remove a reaction")
+            .await
+    }
+
+    /// `POST /v1/chats/{chatID}/read`, up to `message_id` (default: the latest message).
+    pub async fn mark_read(&self, chat_id: &str, message_id: Option<&str>) -> Result<Chat> {
+        let body = message_id.map_or_else(|| json!({}), |id| json!({ "messageID": id }));
+        self.write(
+            Method::POST,
+            &["v1", "chats", chat_id, "read"],
+            Query::new(),
+            Some(&body),
+            "mark a chat as read",
+        )
+        .await
+    }
+
+    /// `POST /v1/chats/{chatID}/unread`, from `message_id` (default: the latest message).
+    pub async fn mark_unread(&self, chat_id: &str, message_id: Option<&str>) -> Result<Chat> {
+        let body = message_id.map_or_else(|| json!({}), |id| json!({ "messageID": id }));
+        self.write(
+            Method::POST,
+            &["v1", "chats", chat_id, "unread"],
+            Query::new(),
+            Some(&body),
+            "mark a chat as unread",
+        )
+        .await
+    }
+
+    /// `POST /v1/assets/upload`: uploads a file to attach to a message (max 500 MB).
+    pub async fn upload(&self, file_name: &str, data: Vec<u8>) -> Result<Upload> {
+        self.check_writable("upload a file")?;
+        let part = reqwest::multipart::Part::bytes(data).file_name(file_name.to_owned());
+        let form = reqwest::multipart::Form::new()
+            .part("file", part)
+            .text("fileName", file_name.to_owned());
+        let req = self
+            .http
+            .post(self.url(&["v1", "assets", "upload"])?)
+            .multipart(form)
+            .timeout(Duration::from_secs(600));
+        let upload: Upload = self.execute(req, true, "/v1/assets").await?;
+        match (&upload.error, &upload.upload_id) {
+            (Some(error), _) => Err(Error::Upload(error.clone())),
+            (None, None) => Err(Error::Upload("no upload ID returned".into())),
+            (None, Some(_)) => Ok(upload),
+        }
+    }
+
+    fn check_writable(&self, action: &str) -> Result<()> {
+        if self.read_only {
+            return Err(Error::ReadOnly {
+                action: action.to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    async fn write<B: Serialize, T: DeserializeOwned>(
+        &self,
+        method: Method,
+        segments: &[&str],
+        query: Query,
+        body: Option<&B>,
+        action: &str,
+    ) -> Result<T> {
+        self.check_writable(action)?;
+        let mut url = self.url(segments)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(&query);
+        }
+        let mut req = self.http.request(method, url);
+        if let Some(body) = body {
+            req = req.json(body);
+        }
+        let label = format!("/{}", segments[..segments.len().min(2)].join("/"));
+        self.execute(req, true, &label).await
+    }
+
     async fn get<T: DeserializeOwned>(&self, segments: &[&str], query: Query, auth: bool) -> Result<T> {
         let mut url = self.url(segments)?;
         if !query.is_empty() {
@@ -338,7 +493,10 @@ impl Client {
     }
 
     async fn send<T: DeserializeOwned>(&self, method: Method, url: Url, auth: bool, label: &str) -> Result<T> {
-        let mut req = self.http.request(method, url);
+        self.execute(self.http.request(method, url), auth, label).await
+    }
+
+    async fn execute<T: DeserializeOwned>(&self, mut req: RequestBuilder, auth: bool, label: &str) -> Result<T> {
         if auth {
             let token = self.token.as_deref().ok_or(Error::MissingToken)?;
             req = req.bearer_auth(token);
@@ -349,7 +507,9 @@ impl Client {
         let body = resp.bytes().await.map_err(|e| self.transport_error(e))?;
 
         if status.is_success() {
-            return serde_json::from_slice(&body).map_err(|source| Error::Decode {
+            // `204 No Content` (e.g. deletions) decodes as `null`.
+            let body: &[u8] = if body.is_empty() { b"null" } else { &body };
+            return serde_json::from_slice(body).map_err(|source| Error::Decode {
                 path: label.to_owned(),
                 source,
             });

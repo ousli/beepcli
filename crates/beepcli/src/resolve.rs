@@ -1,7 +1,7 @@
 //! Turns user-friendly arguments (chat titles, network names) into API IDs.
 
 use anyhow::{anyhow, bail};
-use beepcli_core::models::{Account, Chat};
+use beepcli_core::models::{Account, Chat, Message};
 use beepcli_core::{ChatSearch, Client, Cursor, Error};
 
 /// Whether `input` looks like a chat ID (`!room:server` or a numeric local chat ID).
@@ -15,7 +15,6 @@ pub enum OnDuplicate {
     /// Use the most recently active one (fine for reading), with a note on stderr.
     MostRecent,
     /// Fail and list them (for commands that change something).
-    #[allow(dead_code)] // used by the write commands (step 3)
     Fail,
 }
 
@@ -75,6 +74,42 @@ pub async fn chat(client: &Client, input: &str, on_duplicate: OnDuplicate) -> an
             )
         }
     }
+}
+
+/// What `last` means when a message is given as `last` instead of an ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Last {
+    /// My latest message (to edit or delete it).
+    Mine,
+    /// The latest message from someone else (to reply or react to it).
+    Theirs,
+}
+
+/// Finds a message of `chat` by ID (also pending or Matrix event IDs) or `last` (see [`Last`]).
+pub async fn message(client: &Client, chat: &Chat, input: &str, last: Last) -> anyhow::Result<Message> {
+    let input = input.trim();
+    if !input.eq_ignore_ascii_case("last") {
+        return client.message(&chat.id, input).await.map_err(|e| match e {
+            Error::NotFound { .. } => anyhow!("message `{input}` not found in {}", chat.title),
+            other => other.into(),
+        });
+    }
+    let mut messages = client.list_messages(&chat.id, &Cursor::default()).await?.items;
+    crate::commands::messages::sort_chronologically(&mut messages);
+    let whose = match last {
+        Last::Mine => "of mine",
+        Last::Theirs => "from someone else",
+    };
+    messages
+        .into_iter()
+        .rev()
+        .find(|m| is_content(m) && m.is_from_me() == (last == Last::Mine))
+        .ok_or_else(|| anyhow!("no recent message {whose} in {}; pass a message ID", chat.title))
+}
+
+/// Real messages, as opposed to reactions, deleted messages and chat events.
+fn is_content(m: &Message) -> bool {
+    m.is_deleted != Some(true) && m.is_hidden != Some(true) && !matches!(m.kind.as_deref(), Some("REACTION" | "NOTICE"))
 }
 
 /// Case- and normalisation-insensitive form of a title (macOS and some networks use NFD).

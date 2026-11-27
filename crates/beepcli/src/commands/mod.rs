@@ -6,3 +6,4 @@ pub mod doctor;
 pub mod live;
 pub mod messages;
 pub mod search;
+pub mod write;

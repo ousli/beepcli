@@ -38,7 +38,7 @@ fn restore_sigpipe() {
 /// Runs the command and returns the process exit code.
 async fn run(cli: Cli) -> anyhow::Result<i32> {
     let output = Output::from_flags(cli.json, cli.template, cli.jq);
-    let ctx = context::Context::load(cli.base_url.as_deref(), output)?;
+    let ctx = context::Context::load(cli.base_url.as_deref(), cli.read_only, output)?;
     match cli.command {
         Command::Auth(AuthCommand::Set { stdin, no_verify }) => commands::auth::set(&ctx, stdin, no_verify).await,
         Command::Auth(AuthCommand::Status) => commands::auth::status(&ctx).await,
@@ -62,6 +62,12 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Labels => commands::search::labels(&ctx).await,
         Command::Tail(args) => commands::live::tail(&ctx, args).await,
         Command::Follow(args) => commands::live::follow(&ctx, args).await,
+        Command::Send(args) => commands::write::send(&ctx, args).await,
+        Command::Edit(args) => commands::write::edit(&ctx, args).await,
+        Command::Delete(args) => commands::write::delete(&ctx, args).await,
+        Command::React(args) => commands::write::react(&ctx, args).await,
+        Command::MarkRead(args) => commands::write::mark(&ctx, args, true).await,
+        Command::MarkUnread(args) => commands::write::mark(&ctx, args, false).await,
         Command::Api(ApiCommand::Get { path, query }) => commands::api::get(&ctx, &path, &query).await,
     }
 }
