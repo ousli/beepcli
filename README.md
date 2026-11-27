@@ -4,7 +4,8 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read, real-time, write, reminder and archive commands work; the TUI is next.
+> **Status: early development.** Setup, read, real-time, write, reminder and archive commands and the
+> interactive interface work; the local search index is next.
 
 ## Roadmap
 
@@ -13,7 +14,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 - [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
 - [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
 - [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
-- [ ] Interactive TUI with live inbox and conversation
+- [x] Interactive TUI with live inbox and conversation (`beepcli tui`)
 - [ ] Local SQLite index for fast search
 - [ ] OAuth browser login (PKCE)
 
@@ -21,7 +22,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 
 - Beeper Desktop running on the same machine, with **Settings → Developers → Beeper Desktop API** enabled
   (it listens on `http://localhost:23373`).
-- Rust 1.85+ to build from source.
+- Rust 1.88+ to build from source.
 
 ## Install (from source)
 
@@ -84,6 +85,7 @@ cargo install --path crates/beepcli
 | `beepcli archive [--older-than AGE] [--read] [--muted] [--low-priority] [--type single\|group] [--label L] [-a ACCOUNT] [--all] [-n 1000] [--dry-run] [-y]` | Archive in bulk the chats matching all the filters (`unarchive` takes the same options) |
 | `beepcli remind CHAT WHEN... [--cancel-on-reply]` / `beepcli remind CHAT --clear` | Set (or replace) a chat reminder, or remove it |
 | `beepcli reminders [-n 50] [-a ACCOUNT]` | Chats with a reminder, soonest first |
+| `beepcli tui [CHAT] [--inbox primary\|low-priority\|archive] [-a ACCOUNT] [--no-mark-read] [--no-mouse] [--poll]` | Full-screen interface: chat list, live conversation and composer (see below) |
 
 `STREAM` options: `--incoming` (hide my messages), `--all-events` (also reactions and other updates,
 chat changes), `--poll` (HTTP polling instead of the WebSocket), `--poll-interval SECONDS` (default 3),
@@ -160,6 +162,22 @@ The Beeper WebSocket API is experimental: `tail` and `follow` use it when availa
 back to polling the HTTP API (also with `--poll`). On disconnection they reconnect with backoff and
 recover the messages sent meanwhile (deletions during the gap are not recovered). Status messages go to
 stderr. Only `http://` API URLs support the WebSocket (no `wss://`).
+
+### Interactive interface
+
+`beepcli tui` shows the chat list on the left and the open conversation on the right (one pane at a time
+below 80 columns), both updated live, with a composer at the bottom. Press `?` for every shortcut.
+
+- Chat list: `j`/`k` or arrows to move, `↵` to open and write, `/` to filter (then `↵` to search all
+  chats), `u` unread only, `f` to switch inbox → low priority → archive, `m` read/unread, `a` archive,
+  `r` reload, `q` to quit.
+- Conversation: `↑` from the composer (or `Tab` from the list) selects messages; `r` replies, `e` edits and `d` deletes
+  one of mine, `+` reacts (`1`–`6` for quick reactions). Older messages load when scrolling up.
+- Composer: `↵` sends, `Alt+↵` or `Ctrl+J` adds a line, pasted text is never sent by itself,
+  `/file PATH` sends a file, `Esc` cancels a reply or an edit.
+- The open chat is marked as read while the terminal has the focus (`--no-mark-read` to disable it); with
+  `--read-only` nothing is ever sent or marked.
+- The mouse scrolls and selects; `--no-mouse` leaves it to the terminal to select text.
 
 ## Configuration
 

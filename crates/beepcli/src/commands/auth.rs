@@ -121,10 +121,10 @@ pub fn clear(ctx: &Context) -> anyhow::Result<i32> {
 }
 
 fn warn_if_env_overrides(ctx: &Context) {
-    if let Ok(Some(token)) = &ctx.token {
-        if let TokenSource::Env(name) = token.source {
-            eprintln!("note: {name} is set and takes precedence over the keychain");
-        }
+    if let Ok(Some(token)) = &ctx.token
+        && let TokenSource::Env(name) = token.source
+    {
+        eprintln!("note: {name} is set and takes precedence over the keychain");
     }
 }
 

@@ -6,6 +6,7 @@ mod format;
 mod output;
 mod resolve;
 mod token;
+mod tui;
 
 use clap::Parser;
 
@@ -62,6 +63,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Labels => commands::search::labels(&ctx).await,
         Command::Tail(args) => commands::live::tail(&ctx, args).await,
         Command::Follow(args) => commands::live::follow(&ctx, args).await,
+        Command::Tui(args) => tui::run(&ctx, args).await,
         Command::Send(args) => commands::write::send(&ctx, args).await,
         Command::Edit(args) => commands::write::edit(&ctx, args).await,
         Command::Delete(args) => commands::write::delete(&ctx, args).await,
