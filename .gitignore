@@ -1,0 +1,9 @@
+.DS_Store
+.github/*
+!.github/workflows/
+target/
+.env
+*.db
+*.db-*
+.vscode/
+.idea/
