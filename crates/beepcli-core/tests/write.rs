@@ -100,6 +100,54 @@ async fn read_only_client_sends_nothing() {
 }
 
 #[tokio::test]
+async fn archives_and_sets_reminders() {
+    let server = MockServer::start().await;
+    for archived in [true, false] {
+        Mock::given(method("POST"))
+            .and(path("/v1/chats/!c:x/archive"))
+            .and(body_json(json!({"archived": archived})))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/v1/chats/!c:x/reminders"))
+        .and(body_json(
+            json!({"reminder": {"remindAt": "2026-12-01T08:00:00.000Z", "dismissOnIncomingMessage": true}}),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/chats/!c:x/reminders"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    client.archive("!c:x", true).await.unwrap();
+    client.archive("!c:x", false).await.unwrap();
+    client
+        .set_reminder("!c:x", "2026-12-01T08:00:00.000Z", true)
+        .await
+        .unwrap();
+    client.clear_reminder("!c:x").await.unwrap();
+
+    let read_only = client.read_only(true);
+    assert!(matches!(
+        read_only.archive("!c:x", true).await,
+        Err(Error::ReadOnly { .. })
+    ));
+    assert!(matches!(
+        read_only.clear_reminder("!c:x").await,
+        Err(Error::ReadOnly { .. })
+    ));
+}
+
+#[tokio::test]
 async fn upload_reports_errors() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

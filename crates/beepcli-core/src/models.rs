@@ -232,6 +232,9 @@ pub struct Chat {
     pub is_marked_unread: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<Vec<Label>>,
+    /// Kept as `null` in JSON output when there is none, as Beeper returns it.
+    #[serde(default)]
+    pub reminder: Option<Reminder>,
     /// Last message, only returned by `GET /v1/chats`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Box<Message>>,
@@ -254,9 +257,27 @@ impl Chat {
         self.is_archived != Some(true) && self.is_low_priority != Some(true)
     }
 
+    /// Time of the chat's reminder, if one is set.
+    pub fn remind_at(&self) -> Option<&str> {
+        self.reminder.as_ref().and_then(|r| r.remind_at.as_deref())
+    }
+
     pub fn has_unread(&self) -> bool {
         self.unread_count > 0 || self.is_marked_unread == Some(true)
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reminder {
+    /// RFC 3339 time when the reminder triggers. Beeper sometimes returns an empty `{}` reminder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind_at: Option<String>,
+    /// Cancelled if someone writes in the chat before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismiss_on_incoming_message: Option<bool>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

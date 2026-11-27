@@ -95,7 +95,7 @@ pub fn page_size(limit: usize) -> u32 {
     limit.clamp(1, MAX_PAGE) as u32
 }
 
-fn label_id(labels: &[Label], input: &str) -> anyhow::Result<String> {
+pub(crate) fn label_id(labels: &[Label], input: &str) -> anyhow::Result<String> {
     if let Some(l) = labels
         .iter()
         .find(|l| l.id == input || l.name.eq_ignore_ascii_case(input))
@@ -198,6 +198,15 @@ fn render_details(chat: &Chat) -> String {
     .collect();
     if !flags.is_empty() {
         table.row(vec!["Flags".into(), flags.join(", ")]);
+    }
+    if let (Some(reminder), Some(at)) = (&chat.reminder, chat.remind_at()) {
+        let mut when = format::parse_time(at)
+            .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_else(|| at.to_owned());
+        if reminder.dismiss_on_incoming_message == Some(true) {
+            when.push_str(" (cancelled if someone writes first)");
+        }
+        table.row(vec!["Reminder".into(), when]);
     }
     if let Some(labels) = chat.labels.as_ref().filter(|l| !l.is_empty()) {
         let names: Vec<&str> = labels.iter().map(|l| l.name.as_str()).collect();

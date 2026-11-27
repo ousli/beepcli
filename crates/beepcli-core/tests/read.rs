@@ -19,6 +19,21 @@ fn client(server: &MockServer) -> Client {
     Client::new(&server.uri(), Some("tok".into())).unwrap()
 }
 
+#[test]
+fn reminders_may_be_empty_objects() {
+    let chat = |reminder: serde_json::Value| -> beepcli_core::models::Chat {
+        serde_json::from_value(serde_json::json!({"id": "!c:x", "accountID": "a", "reminder": reminder})).unwrap()
+    };
+    assert_eq!(chat(serde_json::json!(null)).remind_at(), None);
+    assert_eq!(chat(serde_json::json!({})).remind_at(), None);
+    let set = chat(serde_json::json!({"remindAt": "2026-12-01T08:00:00.000Z", "dismissOnIncomingMessage": true}));
+    assert_eq!(set.remind_at(), Some("2026-12-01T08:00:00.000Z"));
+    assert_eq!(
+        serde_json::to_value(chat(serde_json::json!(null))).unwrap()["reminder"],
+        serde_json::Value::Null
+    );
+}
+
 #[tokio::test]
 async fn list_chats_parses_preview_and_cursors() {
     let server = MockServer::start().await;
