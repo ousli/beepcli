@@ -106,20 +106,22 @@ fn with_chats(messages: &[Message], chats: &HashMap<String, Chat>) -> anyhow::Re
         .map(|m| {
             let mut v = serde_json::to_value(m)?;
             if let (Some(obj), Some(chat)) = (v.as_object_mut(), chats.get(&m.chat_id)) {
-                obj.insert(
-                    "chat".into(),
-                    serde_json::json!({
-                        "id": chat.id,
-                        "localChatID": chat.local_chat_id,
-                        "title": chat.title,
-                        "network": chat.network,
-                        "type": chat.kind,
-                    }),
-                );
+                obj.insert("chat".into(), chat_summary(chat));
             }
             Ok(v)
         })
         .collect()
+}
+
+/// The chat fields added to messages in JSON output.
+pub fn chat_summary(chat: &Chat) -> Value {
+    serde_json::json!({
+        "id": chat.id,
+        "localChatID": chat.local_chat_id,
+        "title": chat.title,
+        "network": chat.network,
+        "type": chat.kind,
+    })
 }
 
 fn search_table(messages: &[Message], chats: &HashMap<String, Chat>) -> String {
@@ -146,12 +148,27 @@ pub fn render_conversation(chat: &Chat, messages: &[Message], ids: bool) -> Stri
         out.push_str("No messages.\n");
         return out;
     }
-    let mut day = None;
+    let mut transcript = Transcript::default();
     for m in messages {
+        out.push_str(&transcript.line(m, ids, ""));
+    }
+    out
+}
+
+/// Renders messages one by one, adding a header whenever the day changes.
+#[derive(Default)]
+pub struct Transcript {
+    day: Option<chrono::NaiveDate>,
+}
+
+impl Transcript {
+    /// `HH:MM  sender: text`, preceded by a day header if needed. `mark` goes before the sender.
+    pub fn line(&mut self, m: &Message, ids: bool, mark: &str) -> String {
+        let mut out = String::new();
         let time = format::parse_time(&m.timestamp);
         let this_day = time.map(|t| t.date_naive());
-        if this_day != day {
-            day = this_day;
+        if this_day != self.day {
+            self.day = this_day;
             let label = time.map(|t| t.format("%A %-d %B %Y").to_string()).unwrap_or_default();
             out.push_str(&format!("\n── {label} ──\n"));
         }
@@ -162,21 +179,28 @@ pub fn render_conversation(chat: &Chat, messages: &[Message], ids: bool) -> Stri
             prefix.push_str(&format!(" [{}]", m.id));
         }
         let body = message_body(m);
-        let mut lines = body.lines();
-        out.push_str(&format!(
-            "{prefix}  {}: {}",
-            format::sender_label(m),
-            lines.next().unwrap_or("")
+        out.push_str(&indented(
+            &format!("{prefix}  {mark}{}: {body}", format::sender_label(m)),
+            prefix.chars().count() + 2,
         ));
-        for line in lines {
-            out.push_str(&format!("\n{}  {line}", " ".repeat(prefix.chars().count())));
-        }
-        out.push('\n');
+        out
     }
+}
+
+/// Indents every line after the first by `width` spaces and ends with a newline.
+pub fn indented(text: &str, width: usize) -> String {
+    let mut lines = text.lines();
+    let mut out = lines.next().unwrap_or("").to_owned();
+    for line in lines {
+        out.push('\n');
+        out.push_str(&" ".repeat(width));
+        out.push_str(line);
+    }
+    out.push('\n');
     out
 }
 
-fn message_body(m: &Message) -> String {
+pub fn message_body(m: &Message) -> String {
     let mut body = match m.text.as_deref() {
         Some(text) if m.is_deleted != Some(true) && !text.trim().is_empty() => {
             let summary = format::message_summary(m);

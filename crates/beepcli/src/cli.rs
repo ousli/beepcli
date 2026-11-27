@@ -52,6 +52,12 @@ pub enum Command {
     /// List chat labels
     Labels,
 
+    /// Stream new messages from all chats (or some) as they arrive
+    Tail(TailArgs),
+
+    /// Show the end of a conversation, then new messages as they arrive
+    Follow(FollowArgs),
+
     /// Call the Beeper Desktop API directly
     #[command(subcommand)]
     Api(ApiCommand),
@@ -121,6 +127,74 @@ pub struct AccountFilter {
     /// Only this account (account ID or network name, repeatable)
     #[arg(short, long = "account", value_name = "ACCOUNT")]
     pub accounts: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TailArgs {
+    /// Only these chats (ID, local chat ID or title)
+    #[arg(value_name = "CHAT")]
+    pub chats: Vec<String>,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+
+    /// Hide chats marked as muted
+    #[arg(long)]
+    pub no_muted: bool,
+
+    /// Print WebSocket events exactly as received, one JSON object per line
+    #[arg(long, conflicts_with_all = ["poll", "incoming", "no_muted", "all_events"])]
+    pub raw: bool,
+
+    #[command(flatten)]
+    pub stream: StreamArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct FollowArgs {
+    /// Chat ID, local chat ID or title
+    pub chat: String,
+
+    /// Number of earlier messages to show first
+    #[arg(short = 'n', long, default_value_t = 10)]
+    pub limit: usize,
+
+    /// Show message IDs
+    #[arg(long)]
+    pub ids: bool,
+
+    #[command(flatten)]
+    pub stream: StreamArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct StreamArgs {
+    /// Hide messages I send
+    #[arg(long)]
+    pub incoming: bool,
+
+    /// Also show reactions and other message updates, and chat changes
+    #[arg(long)]
+    pub all_events: bool,
+
+    /// Poll the HTTP API instead of using the WebSocket
+    #[arg(long)]
+    pub poll: bool,
+
+    /// Seconds between polls (with --poll, or when the WebSocket is unavailable)
+    #[arg(long, value_name = "SECONDS", default_value_t = 3.0, value_parser = parse_interval)]
+    pub poll_interval: f64,
+
+    /// Stop after this many messages or events
+    #[arg(short = 'c', long, value_name = "N")]
+    pub count: Option<usize>,
+}
+
+fn parse_interval(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if (0.5..=3600.0).contains(&v) => Ok(v),
+        _ => Err("expected a number of seconds between 0.5 and 3600".into()),
+    }
 }
 
 #[derive(Debug, Args)]

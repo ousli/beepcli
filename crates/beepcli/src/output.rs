@@ -40,6 +40,21 @@ impl Output {
         print!("{text}");
         Ok(())
     }
+
+    /// Prints one streamed item: a compact JSON line (NDJSON), or the template / jq result.
+    pub fn print_line(&self, doc: &impl serde::Serialize) -> anyhow::Result<()> {
+        use std::io::Write as _;
+        let doc = serde_json::to_value(doc)?;
+        let text = match self {
+            Self::Human | Self::Json => serde_json::to_string(&doc)? + "\n",
+            Self::Template(t) => render_template(t, &doc)?,
+            Self::Jq(f) => run_jq_compact(f, doc, true)?,
+        };
+        let mut out = std::io::stdout().lock();
+        out.write_all(text.as_bytes())?;
+        out.flush()?;
+        Ok(())
+    }
 }
 
 /// Renders `template` once per element if `doc` is an array, otherwise once.
@@ -99,6 +114,11 @@ fn ago(value: String) -> Result<String, minijinja::Error> {
 
 /// Runs a jq filter like `jq`: one result per line, strings raw, other values pretty-printed.
 pub fn run_jq(filter: &str, doc: Value) -> anyhow::Result<String> {
+    run_jq_compact(filter, doc, false)
+}
+
+/// Like [`run_jq`]; with `compact`, values are printed on one line like `jq -c`.
+pub fn run_jq_compact(filter: &str, doc: Value, compact: bool) -> anyhow::Result<String> {
     use jaq_core::load::{Arena, File, Loader};
     use jaq_core::{Compiler, Ctx, Vars, data, unwrap_valr};
     use jaq_json::Val;
@@ -130,6 +150,7 @@ pub fn run_jq(filter: &str, doc: Value) -> anyhow::Result<String> {
             other => {
                 let raw = other.to_string();
                 match serde_json::from_str::<Value>(&raw) {
+                    Ok(v) if compact => out.push_str(&serde_json::to_string(&v).context("jq output")?),
                     Ok(v) => out.push_str(&serde_json::to_string_pretty(&v).context("jq output")?),
                     Err(_) => out.push_str(&raw),
                 }

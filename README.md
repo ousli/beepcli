@@ -4,13 +4,13 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup and read-only commands work; real-time, write and TUI are next.
+> **Status: early development.** Setup, read-only and real-time commands work; write and TUI are next.
 
 ## Roadmap
 
 - [x] Setup: token in the system keychain, `doctor`
 - [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
-- [ ] Real-time: `tail` / `follow` over the Beeper WebSocket
+- [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
 - [ ] Write: send, reply, react, edit, `--read-only` safety
 - [ ] Desktop control: focus, pre-filled drafts, reminders, bulk archive
 - [ ] Interactive TUI with live inbox and conversation
@@ -73,6 +73,12 @@ cargo install --path crates/beepcli
 | `beepcli search QUERY` | Top chats, groups and messages at once |
 | `beepcli labels` | Chat labels |
 | `beepcli api get PATH [-q KEY=VALUE]...` | Raw authenticated `GET` on any API path |
+| `beepcli tail [CHAT]... [-a ACCOUNT] [--no-muted] [--raw] [STREAM]` | New messages from all chats (or only these) as they arrive, one line each |
+| `beepcli follow CHAT [-n 10] [--ids] [STREAM]` | The last messages of a chat, then new ones as they arrive |
+
+`STREAM` options: `--incoming` (hide my messages), `--all-events` (also reactions and other updates,
+chat changes), `--poll` (HTTP polling instead of the WebSocket), `--poll-interval SECONDS` (default 3),
+`-c/--count N` (stop after N items). Edited messages are marked `✎`, other updates `·`. Stop with Ctrl-C.
 
 Arguments:
 
@@ -101,6 +107,22 @@ beepcli chats list -n 200 --jq 'group_by(.network) | map({network: .[0].network,
 ```
 
 Global flags: `--base-url URL`, `--json`, `--template`, `--jq`.
+
+`tail` and `follow` print one JSON object per line (NDJSON) with `--json`, `--template` and `--jq`;
+each message gets an `event` field (`history`, `new`, `edited`, `updated`, `deleted`) and a `chat`
+summary. `tail --raw` prints the WebSocket events unchanged.
+
+```sh
+beepcli tail --incoming --jq '"\(.chat.title): \(.text)"'
+beepcli follow "Family" -n 20
+```
+
+### Real time
+
+The Beeper WebSocket API is experimental: `tail` and `follow` use it when available and otherwise fall
+back to polling the HTTP API (also with `--poll`). On disconnection they reconnect with backoff and
+recover the messages sent meanwhile (deletions during the gap are not recovered). Status messages go to
+stderr. Only `http://` API URLs support the WebSocket (no `wss://`).
 
 ## Configuration
 
