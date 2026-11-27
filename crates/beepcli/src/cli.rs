@@ -149,11 +149,20 @@ pub enum Inbox {
 }
 
 impl Inbox {
-    pub fn as_api(self) -> &'static str {
+    /// Server-side `inbox` filter. The primary inbox is filtered client-side instead
+    /// ([`Inbox::keeps`]): Beeper's `inbox=primary` leaves out some networks' chats (e.g. Snapchat).
+    pub fn server_filter(self) -> Option<&'static str> {
         match self {
-            Self::Primary => "primary",
-            Self::LowPriority => "low-priority",
-            Self::Archive => "archive",
+            Self::Primary => None,
+            Self::LowPriority => Some("low-priority"),
+            Self::Archive => Some("archive"),
+        }
+    }
+
+    pub fn keeps(self, chat: &beepcli_core::models::Chat) -> bool {
+        match self {
+            Self::Primary => chat.is_primary(),
+            Self::LowPriority | Self::Archive => true,
         }
     }
 }
@@ -312,6 +321,22 @@ mod tests {
         assert!(Cli::try_parse_from(["beepcli", "accounts", "--json", "--jq", "."]).is_ok());
         assert!(Cli::try_parse_from(["beepcli", "accounts", "--template", "x", "--jq", "."]).is_err());
         assert!(Cli::try_parse_from(["beepcli", "--jq", ".", "accounts"]).is_ok());
+    }
+
+    #[test]
+    fn primary_inbox_is_filtered_client_side() {
+        let chat = |archived: bool, low: bool| -> beepcli_core::models::Chat {
+            serde_json::from_value(
+                serde_json::json!({"id": "!c:x", "accountID": "snapchat", "network": "Snapchat",
+                "title": "t", "type": "single", "unreadCount": 1, "isArchived": archived, "isLowPriority": low}),
+            )
+            .unwrap()
+        };
+        assert_eq!(Inbox::Primary.server_filter(), None);
+        assert_eq!(Inbox::Archive.server_filter(), Some("archive"));
+        assert!(Inbox::Primary.keeps(&chat(false, false)));
+        assert!(!Inbox::Primary.keeps(&chat(true, false)));
+        assert!(!Inbox::Primary.keeps(&chat(false, true)));
     }
 
     #[test]

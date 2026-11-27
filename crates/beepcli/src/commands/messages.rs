@@ -8,14 +8,14 @@ use serde_json::Value;
 use crate::cli::MessagesSearchArgs;
 use crate::context::Context;
 use crate::format::{self, Table, truncate};
-use crate::resolve;
+use crate::resolve::{self, OnDuplicate};
 
 /// The API caps message search pages at 20.
 const SEARCH_PAGE: usize = 20;
 
 pub async fn list(ctx: &Context, chat: &str, limit: usize, ids: bool) -> anyhow::Result<i32> {
     let client = &ctx.client;
-    let chat = resolve::chat(client, chat).await?;
+    let chat = resolve::chat(client, chat, OnDuplicate::MostRecent).await?;
     let mut messages = paginate(limit, |cursor| {
         let id = chat.id.as_str();
         async move { client.list_messages(id, &cursor).await }
@@ -37,7 +37,7 @@ pub async fn search(ctx: &Context, args: MessagesSearchArgs) -> anyhow::Result<i
     let client = &ctx.client;
     let mut chat_ids = Vec::new();
     for input in &args.chats {
-        chat_ids.push(resolve::chat(client, input).await?.id);
+        chat_ids.push(resolve::chat(client, input, OnDuplicate::MostRecent).await?.id);
     }
     let now = Utc::now();
     let date = |arg: &Option<String>| -> anyhow::Result<Option<String>> {

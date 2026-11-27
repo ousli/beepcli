@@ -14,6 +14,7 @@ use crate::output::Output;
 
 #[tokio::main]
 async fn main() {
+    restore_sigpipe();
     let cli = Cli::parse();
     match run(cli).await {
         Ok(code) => std::process::exit(code),
@@ -21,6 +22,16 @@ async fn main() {
             eprintln!("error: {err:#}");
             std::process::exit(1);
         }
+    }
+}
+
+/// Exit quietly when the output is piped into a command that stops reading (`beepcli … | head`),
+/// instead of panicking on a broken pipe.
+fn restore_sigpipe() {
+    #[cfg(unix)]
+    // SAFETY: called once at startup, before any other thread could install a handler.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
 }
 

@@ -1,11 +1,11 @@
 use anyhow::bail;
 use beepcli_core::models::{Chat, Label};
-use beepcli_core::{ChatSearch, paginate};
+use beepcli_core::{ChatSearch, paginate, paginate_where};
 
-use crate::cli::{AccountFilter, ChatsListArgs};
+use crate::cli::{AccountFilter, ChatsListArgs, Inbox};
 use crate::context::Context;
 use crate::format::{self, Table, truncate};
-use crate::resolve;
+use crate::resolve::{self, OnDuplicate};
 
 const MAX_PAGE: usize = 200;
 
@@ -22,7 +22,7 @@ pub async fn list(ctx: &Context, args: ChatsListArgs) -> anyhow::Result<i32> {
         };
         let search = ChatSearch {
             unread_only: args.unread,
-            inbox: args.inbox.map(|i| i.as_api().to_owned()),
+            inbox: args.inbox.and_then(Inbox::server_filter).map(str::to_owned),
             kind: args.kind.map(|k| k.as_api().to_owned()),
             label_id,
             include_muted: args.no_muted.then_some(false),
@@ -30,10 +30,15 @@ pub async fn list(ctx: &Context, args: ChatsListArgs) -> anyhow::Result<i32> {
             limit: Some(page_size),
             ..Default::default()
         };
-        paginate(args.limit, |cursor| {
-            let search = &search;
-            async move { client.search_chats(search, &cursor).await }
-        })
+        let inbox = args.inbox;
+        paginate_where(
+            args.limit,
+            |chat: &Chat| inbox.is_none_or(|i| i.keeps(chat)),
+            |cursor| {
+                let search = &search;
+                async move { client.search_chats(search, &cursor).await }
+            },
+        )
         .await?
     } else {
         paginate(args.limit, |cursor| {
@@ -71,7 +76,7 @@ pub async fn search(
 }
 
 pub async fn show(ctx: &Context, chat: &str) -> anyhow::Result<i32> {
-    let chat = resolve::chat(&ctx.client, chat).await?;
+    let chat = resolve::chat(&ctx.client, chat, OnDuplicate::MostRecent).await?;
     if !ctx.output.is_human() {
         ctx.output.print(&chat)?;
         return Ok(0);

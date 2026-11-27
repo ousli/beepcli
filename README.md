@@ -69,7 +69,7 @@ cargo install --path crates/beepcli
 | `beepcli chats show CHAT` | Chat details and participants |
 | `beepcli messages list CHAT [-n 30] [--ids]` | Latest messages of a chat, oldest first, grouped by day |
 | `beepcli messages search [QUERY] [-c CHAT] [-a ACCOUNT] [--sender me\|others\|ID] [--after DATE] [--before DATE] [--media image\|video\|link\|file\|any] [--type single\|group] [--low-priority] [-n 20]` | Search messages across chats |
-| `beepcli inbox [-n 50] [--inbox primary\|low-priority\|archive] [--no-muted] [-a ACCOUNT]` | Chats with unread messages |
+| `beepcli inbox [-n 50] [--inbox primary\|low-priority\|archive] [--no-muted] [-a ACCOUNT]` | Chats with unread messages (`primary` = not archived and not low priority, filtered locally) |
 | `beepcli search QUERY` | Top chats, groups and messages at once |
 | `beepcli labels` | Chat labels |
 | `beepcli api get PATH [-q KEY=VALUE]...` | Raw authenticated `GET` on any API path |
@@ -77,7 +77,9 @@ cargo install --path crates/beepcli
 Arguments:
 
 - `CHAT`: a chat ID (`!…:beeper.com`), a local chat ID (the short number in the `ID` column) or a title.
-  A title must match a single chat; otherwise the candidates are listed.
+  Titles are case- and accent-normalisation-insensitive. An exact title wins; when several chats share it,
+  read commands use the most recently active one and say so on stderr. Otherwise the search must return a
+  single chat, or the candidates are listed.
 - `ACCOUNT` (`-a`, repeatable): an account ID or a network name (`whatsapp`, `instagram`…).
 - `DATE`: `2026-05-01` (local midnight), RFC 3339, or a duration ago: `30m`, `2h`, `7d`, `4w`.
 

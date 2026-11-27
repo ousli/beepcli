@@ -1,4 +1,4 @@
-use beepcli_core::{ChatSearch, paginate};
+use beepcli_core::{ChatSearch, paginate_where};
 
 use crate::cli::InboxArgs;
 use crate::commands::chats::{chats_table, page_size, print_chats};
@@ -10,16 +10,21 @@ pub async fn inbox(ctx: &Context, args: InboxArgs) -> anyhow::Result<i32> {
     let client = &ctx.client;
     let search = ChatSearch {
         unread_only: true,
-        inbox: Some(args.inbox.as_api().to_owned()),
+        inbox: args.inbox.server_filter().map(str::to_owned),
         include_muted: args.no_muted.then_some(false),
         account_ids: resolve::account_filter(client, &args.filter.accounts).await?,
         limit: Some(page_size(args.limit)),
         ..Default::default()
     };
-    let mut chats = paginate(args.limit, |cursor| {
-        let search = &search;
-        async move { client.search_chats(search, &cursor).await }
-    })
+    let inbox = args.inbox;
+    let mut chats = paginate_where(
+        args.limit,
+        |chat| inbox.keeps(chat),
+        |cursor| {
+            let search = &search;
+            async move { client.search_chats(search, &cursor).await }
+        },
+    )
     .await?;
     chats.truncate(args.limit);
     print_chats(ctx, &chats, "No unread chats.")

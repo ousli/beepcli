@@ -130,7 +130,7 @@ pub fn message_summary(m: &Message) -> String {
         (None, false) => text,
         (None, true) => match m.kind.as_deref() {
             Some(k) if k != "TEXT" => format!("[{}]", k.to_lowercase()),
-            _ => String::new(),
+            _ => "[message]".to_owned(),
         },
     }
 }

@@ -249,6 +249,11 @@ impl Chat {
         self.kind == "group"
     }
 
+    /// In the primary inbox: neither archived nor low priority.
+    pub fn is_primary(&self) -> bool {
+        self.is_archived != Some(true) && self.is_low_priority != Some(true)
+    }
+
     pub fn has_unread(&self) -> bool {
         self.unread_count > 0 || self.is_marked_unread == Some(true)
     }

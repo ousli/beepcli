@@ -132,9 +132,20 @@ impl MessageSearch {
 /// Fetches pages with `fetch`, following `oldestCursor` backwards, until at least `limit` items
 /// are collected or there are no more pages. Items already seen (same ID) are skipped.
 /// The result may hold more than `limit` items.
-pub async fn paginate<T, F, Fut>(limit: usize, mut fetch: F) -> Result<Vec<T>>
+pub async fn paginate<T, F, Fut>(limit: usize, fetch: F) -> Result<Vec<T>>
 where
     T: HasId,
+    F: FnMut(Cursor) -> Fut,
+    Fut: std::future::Future<Output = Result<Page<T>>>,
+{
+    paginate_where(limit, |_| true, fetch).await
+}
+
+/// Like [`paginate`], but only keeps (and counts) items matching `keep`.
+pub async fn paginate_where<T, K, F, Fut>(limit: usize, keep: K, mut fetch: F) -> Result<Vec<T>>
+where
+    T: HasId,
+    K: Fn(&T) -> bool,
     F: FnMut(Cursor) -> Fut,
     Fut: std::future::Future<Output = Result<Page<T>>>,
 {
@@ -143,13 +154,16 @@ where
     let mut cursor = Cursor::default();
     loop {
         let page = fetch(cursor.clone()).await?;
-        let before = items.len();
+        let mut new = 0;
         for item in page.items {
             if seen.insert(item.id().to_owned()) {
-                items.push(item);
+                new += 1;
+                if keep(&item) {
+                    items.push(item);
+                }
             }
         }
-        if items.len() >= limit || !page.has_more || items.len() == before {
+        if items.len() >= limit || !page.has_more || new == 0 {
             break;
         }
         match page.oldest_cursor {
