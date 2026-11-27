@@ -1,0 +1,46 @@
+use serde::Deserialize;
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(
+        "Beeper Desktop API is not reachable at {base_url}. Is Beeper Desktop running with the API enabled (Settings → Developers)?"
+    )]
+    Unreachable {
+        base_url: String,
+        #[source]
+        source: reqwest::Error,
+    },
+
+    #[error("no access token configured (run `beepcli auth set`)")]
+    MissingToken,
+
+    #[error("access token rejected by Beeper Desktop: {message}")]
+    Unauthorized { message: String },
+
+    #[error("Beeper Desktop API error {status} ({code}): {message}")]
+    Api { status: u16, code: String, message: String },
+
+    #[error("unexpected response from {path}: {source}")]
+    Decode {
+        path: String,
+        #[source]
+        source: serde_json::Error,
+    },
+
+    #[error("HTTP error: {0}")]
+    Http(#[source] reqwest::Error),
+
+    #[error("invalid base URL `{0}` (expected http:// or https://)")]
+    InvalidBaseUrl(String),
+}
+
+/// Error body returned by the API: `{"message": "...", "code": "..."}`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct ErrorBody {
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub code: String,
+}
