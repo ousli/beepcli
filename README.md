@@ -4,8 +4,8 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read, real-time, write, reminder and archive commands and the
-> interactive interface work; the local search index is next.
+> **Status: early development.** Setup, read, real-time, write, reminder and archive commands, the
+> interactive interface and the local search index work.
 
 ## Roadmap
 
@@ -15,7 +15,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 - [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
 - [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
 - [x] Interactive TUI with live inbox and conversation (`beepcli tui`)
-- [ ] Local SQLite index for fast search
+- [x] Local SQLite index for fast, offline search (`beepcli index`, `--local`)
 - [ ] OAuth browser login (PKCE)
 
 ## Requirements
@@ -69,9 +69,9 @@ cargo install --path crates/beepcli
 | `beepcli chats search QUERY [--participants] [-a ACCOUNT] [-n 20]` | Search chats by title (or participant names) |
 | `beepcli chats show CHAT` | Chat details and participants |
 | `beepcli messages list CHAT [-n 30] [--ids]` | Latest messages of a chat, oldest first, grouped by day |
-| `beepcli messages search [QUERY] [-c CHAT] [-a ACCOUNT] [--sender me\|others\|ID] [--after DATE] [--before DATE] [--media image\|video\|link\|file\|any] [--type single\|group] [--low-priority] [-n 20]` | Search messages across chats |
+| `beepcli messages search [QUERY] [-c CHAT] [-a ACCOUNT] [--sender me\|others\|ID] [--after DATE] [--before DATE] [--media image\|video\|link\|file\|any] [--type single\|group] [--low-priority] [-n 20] [--local]` | Search messages across chats (`--local`: in the local index) |
 | `beepcli inbox [-n 50] [--inbox primary\|low-priority\|archive] [--no-muted] [-a ACCOUNT]` | Chats with unread messages, most recent first (`primary` = not archived and not low priority, filtered locally) |
-| `beepcli search QUERY` | Top chats, groups and messages at once |
+| `beepcli search QUERY [--local]` | Top chats, groups and messages at once |
 | `beepcli labels` | Chat labels |
 | `beepcli api get PATH [-q KEY=VALUE]...` | Raw authenticated `GET` on any API path |
 | `beepcli tail [CHAT]... [-a ACCOUNT] [--no-muted] [--raw] [STREAM]` | New messages from all chats (or only these) as they arrive, one line each |
@@ -86,6 +86,9 @@ cargo install --path crates/beepcli
 | `beepcli remind CHAT WHEN... [--cancel-on-reply]` / `beepcli remind CHAT --clear` | Set (or replace) a chat reminder, or remove it |
 | `beepcli reminders [-n 50] [-a ACCOUNT]` | Chats with a reminder, soonest first |
 | `beepcli tui [CHAT] [--inbox primary\|low-priority\|archive] [-a ACCOUNT] [--no-mark-read] [--no-mouse] [--poll]` | Full-screen interface: chat list, live conversation and composer (see below) |
+| `beepcli index sync [CHAT]... [-a ACCOUNT] [--depth 100 \| --full] [-j 4]` | Fetch new chats and messages into the local index (see below) |
+| `beepcli index watch [CHAT]... [same options] [--poll] [--poll-interval 3]` | Sync, then keep the index up to date with live events until Ctrl-C |
+| `beepcli index status` / `beepcli index clear` | Show what the index contains, or delete it |
 
 `STREAM` options: `--incoming` (hide my messages), `--all-events` (also reactions and other updates,
 chat changes), `--poll` (HTTP polling instead of the WebSocket), `--poll-interval SECONDS` (default 3),
@@ -179,6 +182,30 @@ below 80 columns), both updated live, with a composer at the bottom. Press `?` f
   `--read-only` nothing is ever sent or marked.
 - The mouse scrolls and selects; `--no-mouse` leaves it to the terminal to select text.
 
+### Local index
+
+`beepcli index sync` copies chats and messages into a SQLite database, so that `messages search --local`
+and `search --local` answer in milliseconds, offline, without accents (`ete` finds `été`) and on word
+prefixes (`photo` finds `photography`). Several words must all match.
+
+- By default the last 100 messages of each chat are kept (`--depth N`); `--full` fetches the whole history.
+- Syncs are incremental: only chats with new activity are fetched again. An interrupted sync (Ctrl-C,
+  Beeper closed) keeps what it fetched and resumes on the next run.
+- The Beeper API returns 20 messages per request, so the first sync is slow: about 6 minutes for 900
+  chats with the default depth. The next ones take a few seconds.
+- `beepcli index watch` keeps the index current (new, edited and deleted messages) while it runs.
+- The index lives in `$BEEPCLI_DATA_DIR`, else `$XDG_DATA_HOME/beepcli`, else `~/.local/share/beepcli`
+  (`index.sqlite`). It contains your messages in clear text: `beepcli index clear` deletes it.
+- Messages hidden by Beeper are stored but never searched. Low-priority chats are left out of the
+  results unless `--low-priority` is given.
+
+```sh
+beepcli index sync
+beepcli messages search "concert tickets" --local --after 1y
+beepcli messages search --local -c "Alice" --media image --sender others
+beepcli index sync "Family" --full
+```
+
 ## Configuration
 
 | Setting | Flag | Environment | Config file |
@@ -186,6 +213,7 @@ below 80 columns), both updated live, with a composer at the bottom. Press `?` f
 | API URL | `--base-url` | `BEEPCLI_BASE_URL` | `base_url = "http://localhost:23373"` |
 | Read-only mode | `--read-only` | `BEEPCLI_READ_ONLY=1` | `read_only = true` |
 | Token | — | `BEEPCLI_TOKEN`, then `BEEPER_ACCESS_TOKEN` | system keychain (`beepcli auth set`) |
+| Index directory | — | `BEEPCLI_DATA_DIR` | — (default `~/.local/share/beepcli`) |
 
 Precedence: flag > environment > config file > default. Environment tokens override the keychain,
 which is handy for scripts and CI.
@@ -205,7 +233,8 @@ Workspace layout:
 
 - `crates/beepcli-core`: async client for the Beeper Desktop API (reqwest + serde).
 - `crates/beepcli`: the `beepcli` binary (clap): `commands/`, `output.rs` (json/template/jq),
-  `format.rs` (times, tables), `resolve.rs` (chat titles and network names to IDs).
+  `format.rs` (times, tables), `resolve.rs` (chat titles and network names to IDs), `index.rs` (SQLite
+  storage and FTS5 search of the local index), `tui/` (ratatui interface).
 
 On macOS, each rebuild changes the binary signature, so the keychain may ask again for access
 to the `beepcli` item: choose "Always Allow".

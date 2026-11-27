@@ -35,6 +35,18 @@ pub fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
         })
 }
 
+/// `$BEEPCLI_DATA_DIR`, else `$XDG_DATA_HOME/beepcli`, else `~/.local/share/beepcli`.
+pub fn data_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let non_empty = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    non_empty("BEEPCLI_DATA_DIR")
+        .or_else(|| non_empty("XDG_DATA_HOME").map(|p| p.join("beepcli")))
+        .or_else(|| {
+            non_empty("HOME")
+                .or_else(|| non_empty("USERPROFILE"))
+                .map(|p| p.join(".local").join("share").join("beepcli"))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +73,22 @@ mod tests {
         assert_eq!(
             config_dir(env_of(&[("XDG_CONFIG_HOME", ""), ("HOME", "/h")])),
             Some(PathBuf::from("/h/.config/beepcli"))
+        );
+    }
+
+    #[test]
+    fn data_dir_precedence() {
+        assert_eq!(
+            data_dir(env_of(&[("BEEPCLI_DATA_DIR", "/d"), ("XDG_DATA_HOME", "/x")])),
+            Some(PathBuf::from("/d"))
+        );
+        assert_eq!(
+            data_dir(env_of(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h")])),
+            Some(PathBuf::from("/x/beepcli"))
+        );
+        assert_eq!(
+            data_dir(env_of(&[("HOME", "/h")])),
+            Some(PathBuf::from("/h/.local/share/beepcli"))
         );
     }
 
