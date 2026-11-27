@@ -4,7 +4,7 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read, real-time and write commands work; desktop control and TUI are next.
+> **Status: early development.** Setup, read, real-time and write commands work; reminders, bulk archive and the TUI are next.
 
 ## Roadmap
 
@@ -12,7 +12,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 - [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
 - [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
 - [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
-- [ ] Desktop control: focus, pre-filled drafts, reminders, bulk archive
+- [ ] Reminders and bulk archive
 - [ ] Interactive TUI with live inbox and conversation
 - [ ] Local SQLite index for fast search
 - [ ] OAuth browser login (PKCE)
