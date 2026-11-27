@@ -54,7 +54,13 @@ pub enum Command {
     Inbox(InboxArgs),
 
     /// Search chats, groups and messages at once
-    Search { query: String },
+    Search {
+        query: String,
+
+        /// Search the local index (see `beepcli index`) instead of Beeper Desktop
+        #[arg(long)]
+        local: bool,
+    },
 
     /// List chat labels
     Labels,
@@ -98,9 +104,61 @@ pub enum Command {
     /// List chats with a reminder, soonest first
     Reminders(RemindersArgs),
 
+    /// Local copy of chats and messages, for fast offline search (`--local`)
+    #[command(subcommand)]
+    Index(IndexCommand),
+
     /// Call the Beeper Desktop API directly
     #[command(subcommand)]
     Api(ApiCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum IndexCommand {
+    /// Fetch new chats and messages into the local index (incremental, can be interrupted)
+    Sync(IndexSyncArgs),
+
+    /// Sync, then keep the index up to date with live events until Ctrl+C
+    Watch {
+        #[command(flatten)]
+        sync: IndexSyncArgs,
+
+        /// Poll the HTTP API instead of using the WebSocket
+        #[arg(long)]
+        poll: bool,
+
+        /// Seconds between polls (with --poll, or when the WebSocket is unavailable)
+        #[arg(long, value_name = "SECONDS", default_value_t = 3.0, value_parser = parse_interval)]
+        poll_interval: f64,
+    },
+
+    /// Show where the index is and what it contains
+    Status,
+
+    /// Delete the local index
+    Clear,
+}
+
+#[derive(Debug, Args)]
+pub struct IndexSyncArgs {
+    /// Only these chats (ID, local chat ID or title); all chats by default
+    #[arg(value_name = "CHAT")]
+    pub chats: Vec<String>,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+
+    /// Keep at least this many recent messages per chat
+    #[arg(long, value_name = "N", default_value_t = 100)]
+    pub depth: usize,
+
+    /// Fetch the whole history of the chats (slow the first time, resumes where it stopped)
+    #[arg(long, conflicts_with = "depth")]
+    pub full: bool,
+
+    /// Number of chats fetched in parallel
+    #[arg(short, long, value_name = "N", default_value_t = 4, value_parser = clap::value_parser!(u16).range(1..=16))]
+    pub jobs: u16,
 }
 
 #[derive(Debug, Subcommand)]
@@ -556,6 +614,10 @@ pub struct MessagesSearchArgs {
     /// Maximum number of messages
     #[arg(short = 'n', long, default_value_t = 20)]
     pub limit: usize,
+
+    /// Search the local index (see `beepcli index`): faster, offline, ignores accents, matches word prefixes
+    #[arg(long)]
+    pub local: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

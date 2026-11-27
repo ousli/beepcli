@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod context;
 mod format;
+mod index;
 mod output;
 mod resolve;
 mod token;
@@ -10,7 +11,7 @@ mod tui;
 
 use clap::Parser;
 
-use crate::cli::{ApiCommand, AuthCommand, ChatsCommand, Cli, Command, MessagesCommand};
+use crate::cli::{ApiCommand, AuthCommand, ChatsCommand, Cli, Command, IndexCommand, MessagesCommand};
 use crate::output::Output;
 
 #[tokio::main]
@@ -59,7 +60,8 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Command::Messages(MessagesCommand::Search(args)) => commands::messages::search(&ctx, args).await,
         Command::Inbox(args) => commands::search::inbox(&ctx, args).await,
-        Command::Search { query } => commands::search::unified(&ctx, &query).await,
+        Command::Search { query, local: true } => commands::index::unified(&ctx, &query),
+        Command::Search { query, local: false } => commands::search::unified(&ctx, &query).await,
         Command::Labels => commands::search::labels(&ctx).await,
         Command::Tail(args) => commands::live::tail(&ctx, args).await,
         Command::Follow(args) => commands::live::follow(&ctx, args).await,
@@ -74,6 +76,14 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Unarchive(args) => commands::organize::archive(&ctx, args, false).await,
         Command::Remind(args) => commands::organize::remind(&ctx, args).await,
         Command::Reminders(args) => commands::organize::reminders(&ctx, args).await,
+        Command::Index(IndexCommand::Sync(args)) => commands::index::sync(&ctx, args).await,
+        Command::Index(IndexCommand::Watch {
+            sync,
+            poll,
+            poll_interval,
+        }) => commands::index::watch(&ctx, sync, poll, poll_interval).await,
+        Command::Index(IndexCommand::Status) => commands::index::status(&ctx),
+        Command::Index(IndexCommand::Clear) => commands::index::clear(&ctx),
         Command::Api(ApiCommand::Get { path, query }) => commands::api::get(&ctx, &path, &query).await,
     }
 }

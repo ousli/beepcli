@@ -34,6 +34,9 @@ pub async fn list(ctx: &Context, chat: &str, limit: usize, ids: bool) -> anyhow:
 }
 
 pub async fn search(ctx: &Context, args: MessagesSearchArgs) -> anyhow::Result<i32> {
+    if args.local {
+        return crate::commands::index::search_messages(ctx, &args);
+    }
     let client = &ctx.client;
     let mut chat_ids = Vec::new();
     for input in &args.chats {
@@ -77,15 +80,20 @@ pub async fn search(ctx: &Context, args: MessagesSearchArgs) -> anyhow::Result<i
         }
     }
     messages.truncate(args.limit);
+    print_search(ctx, &messages, &chats)?;
+    Ok(0)
+}
 
+/// Prints search results: a table, or JSON messages each with a `chat` summary.
+pub fn print_search(ctx: &Context, messages: &[Message], chats: &HashMap<String, Chat>) -> anyhow::Result<()> {
     if !ctx.output.is_human() {
-        ctx.output.print(&with_chats(&messages, &chats)?)?;
+        ctx.output.print(&with_chats(messages, chats)?)?;
     } else if messages.is_empty() {
         println!("No matching messages.");
     } else {
-        print!("{}", search_table(&messages, &chats));
+        print!("{}", search_table(messages, chats));
     }
-    Ok(0)
+    Ok(())
 }
 
 /// Sorts by `sortKey` (numeric when possible), then timestamp.
@@ -100,7 +108,7 @@ pub fn sort_chronologically(messages: &mut [Message]) {
 }
 
 /// Search results as JSON, each message with a `chat` summary (id, title, network, type).
-fn with_chats(messages: &[Message], chats: &HashMap<String, Chat>) -> anyhow::Result<Vec<Value>> {
+pub fn with_chats(messages: &[Message], chats: &HashMap<String, Chat>) -> anyhow::Result<Vec<Value>> {
     messages
         .iter()
         .map(|m| {
@@ -124,7 +132,7 @@ pub fn chat_summary(chat: &Chat) -> Value {
     })
 }
 
-fn search_table(messages: &[Message], chats: &HashMap<String, Chat>) -> String {
+pub fn search_table(messages: &[Message], chats: &HashMap<String, Chat>) -> String {
     let mut table = Table::new(&["TIME", "CHAT", "SENDER", "MESSAGE"]);
     for m in messages {
         let chat = chats
