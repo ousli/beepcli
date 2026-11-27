@@ -1,69 +1,111 @@
 # beepcli
 
-Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the local
-[Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
-in the terminal (CLI + interactive TUI), fast local search and scriptable output.
+[![CI](https://github.com/ousli/beepcli/actions/workflows/ci.yml/badge.svg)](https://github.com/ousli/beepcli/actions/workflows/ci.yml)
 
-> **Status: early development.** Browser login, read, real-time, write, reminder and archive commands,
-> the interactive interface and the local search index work.
+**All your chats, in your terminal.** beepcli is a terminal client for [Beeper Desktop](https://www.beeper.com/):
+read, search and answer your WhatsApp, Telegram, Instagram, Signal… conversations from the command line or
+a full-screen interface, watch new messages arrive live, and script everything.
 
-## Roadmap
+beepcli only talks to Beeper Desktop, on your own computer, through the
+[Beeper Desktop API](https://developers.beeper.com/desktop-api): no extra server, no account to create.
 
-- [x] Setup: token in the system keychain, `doctor`
-- [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
-- [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
-- [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
-- [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
-- [x] Interactive TUI with live inbox and conversation (`beepcli tui`)
-- [x] Local SQLite index for fast, offline search (`beepcli index`, `--local`)
-- [x] OAuth browser login (PKCE): `beepcli auth login` / `auth logout`
+> beepcli is an independent project, not affiliated with or endorsed by Beeper.
 
-## Requirements
+## Quick start
 
-- Beeper Desktop running on the same machine, with **Settings → Developers → Beeper Desktop API** enabled
-  (it listens on `http://localhost:23373`).
-- Rust 1.88+ to build from source.
-
-## Install (from source)
-
-```sh
-cargo install --path crates/beepcli
-```
-
-## Setup
-
-1. Log in: a browser tab opens, then approve beepcli in Beeper Desktop. The token is saved in the system
-   keychain.
+1. In Beeper Desktop, turn on **Settings → Developers → Beeper Desktop API**.
+2. [Install beepcli](#install): download it from the [releases page](https://github.com/ousli/beepcli/releases).
+3. Log in: a browser tab opens, then approve beepcli in Beeper Desktop.
 
    ```sh
    beepcli auth login
-   # read-only access:
-   beepcli auth login --scope read
    ```
-
-   Or create a token by hand in Beeper Desktop (**Settings → Developers → Approved connections → "+"**)
-   and store it (input is hidden; checked before being saved, `--no-verify` to skip):
+4. Check that everything works, then have a look around:
 
    ```sh
-   beepcli auth set
-   # or, from a password manager:
-   op read op://Private/Beeper/token | beepcli auth set --stdin
-   ```
-2. Check everything:
-
-   ```sh
-   beepcli doctor
+   beepcli doctor      # API, token, accounts: all green?
+   beepcli inbox       # chats with unread messages
+   beepcli tui         # the full-screen interface (press ? for help)
    ```
 
-   ```text
-   ✓ api        Beeper 4.3.352 at http://localhost:23373
-   ✓ token      found in the system keychain
-   ✓ auth       token accepted (scopes: read, write)
-   ✓ accounts   2/2 connected: WhatsApp, Telegram
-   ✓ realtime   WebSocket events at http://localhost:23373/v1/ws
-   ```
+## A taste of it
 
-## Commands
+```sh
+beepcli inbox                                   # what's unread
+beepcli messages list "Alice"                   # a chat, by name
+beepcli send "Alice" "On my way, **10 min**"    # asks for confirmation first
+beepcli follow "Family"                         # live conversation, Ctrl-C to stop
+beepcli tail --incoming                         # every new message, from every chat
+beepcli messages search "concert tickets" --after 30d
+beepcli archive --read --older-than 6w --dry-run
+beepcli remind "Alice" tomorrow 18:30
+```
+
+## Features
+
+- **Interactive interface** (`beepcli tui`): live inbox and conversation, replies, edits, reactions, files
+- **Real time**: `tail` / `follow` print new messages as they arrive
+- **Read and search**: accounts, chats, messages, unread inbox, search across every network
+- **Write**: send (text, reply, file), edit, delete, react, mark read/unread, always with a confirmation
+- **Tidy up**: reminders, archive / unarchive by name or in bulk with filters (`--dry-run` first)
+- **Fast offline search** in a local index (`beepcli index`, `--local`)
+- **Scriptable**: `--json`, `--template` and `--jq` on every command
+- **Safe by default**: login through Beeper Desktop, token in the system keychain, `--read-only` mode
+
+## Requirements
+
+- Beeper Desktop running on the same computer, with **Settings → Developers → Beeper Desktop API** enabled
+  (it listens on `http://localhost:23373`).
+- macOS, Linux or Windows 10/11. On Windows, use [Windows Terminal](https://aka.ms/terminal) for the
+  best results.
+
+## Install
+
+**Prebuilt binaries** for macOS (Apple silicon, Intel), Linux (x86_64, arm64) and Windows (x86_64) are
+attached to each [GitHub release](https://github.com/ousli/beepcli/releases): extract the archive and put
+`beepcli` (`beepcli.exe` on Windows) in a folder of your `PATH`.
+
+- macOS: the binaries are not notarized. If macOS blocks the program, run
+  `xattr -d com.apple.quarantine beepcli`.
+- Windows: SmartScreen may warn about an unknown publisher the first time: choose **More info → Run anyway**.
+
+**From source**, with Rust 1.88 or later (on Windows, the Visual Studio C++ Build Tools are needed too):
+
+```sh
+cargo install --locked --git https://github.com/ousli/beepcli beepcli
+```
+
+## Logging in
+
+`beepcli auth login` opens a browser tab; approve beepcli in Beeper Desktop and you are done. The token
+is saved in the system keychain.
+
+```sh
+beepcli auth login
+# read-only access:
+beepcli auth login --scope read
+```
+
+You can also create a token by hand in Beeper Desktop (**Settings → Developers → Approved connections →
+"+"**) and store it (input is hidden; checked before being saved, `--no-verify` to skip):
+
+```sh
+beepcli auth set
+# or, from a password manager:
+op read op://Private/Beeper/token | beepcli auth set --stdin
+```
+
+Then check everything with `beepcli doctor`:
+
+```text
+✓ api        Beeper 4.3.352 at http://localhost:23373
+✓ token      found in the system keychain
+✓ auth       token accepted (scopes: read, write)
+✓ accounts   2/2 connected: WhatsApp, Telegram
+✓ realtime   WebSocket events at http://localhost:23373/v1/ws
+```
+
+## Command reference
 
 | Command | Description |
 | --- | --- |
@@ -146,7 +188,7 @@ beepcli tail --incoming --jq '"\(.chat.title): \(.text)"'
 beepcli follow "Family" -n 20
 ```
 
-### Login
+### How login works
 
 `beepcli auth login` uses the OAuth 2.0 server built into Beeper Desktop (authorization code with PKCE):
 
@@ -219,7 +261,7 @@ prefixes (`photo` finds `photography`). Several words must all match.
   chats with the default depth. The next ones take a few seconds.
 - `beepcli index watch` keeps the index current (new, edited and deleted messages) while it runs.
 - The index lives in `$BEEPCLI_DATA_DIR`, else `$XDG_DATA_HOME/beepcli`, else `~/.local/share/beepcli`
-  (`index.sqlite`). It contains your messages in clear text: `beepcli index clear` deletes it.
+  (`%USERPROFILE%\.local\share\beepcli` on Windows), in `index.sqlite`. It contains your messages in clear text: `beepcli index clear` deletes it.
 - Messages hidden by Beeper are stored but never searched. Low-priority chats are left out of the
   results unless `--low-priority` is given.
 
@@ -243,7 +285,21 @@ Precedence: flag > environment > config file > default. Environment tokens overr
 which is handy for scripts and CI.
 
 The config file is `config.toml` in `$BEEPCLI_CONFIG_DIR`, else `$XDG_CONFIG_HOME/beepcli`,
-else `~/.config/beepcli`. Tokens are stored per API URL (keychain service `beepcli`).
+else `~/.config/beepcli` (`%USERPROFILE%\.config\beepcli` on Windows). Tokens are stored per API URL (keychain service `beepcli`): in the macOS
+Keychain, the Windows Credential Manager or the Linux kernel keyring. The Linux kernel keyring is
+cleared on reboot: log in again, or set `BEEPCLI_TOKEN`.
+
+## Troubleshooting
+
+- **`doctor` says the API is unreachable**: start Beeper Desktop and check that **Settings → Developers →
+  Beeper Desktop API** is on.
+- **The token is refused or expired**: run `beepcli auth login` again.
+- **macOS keeps asking for keychain access**: choose "Always Allow" (this happens again after an update,
+  since the binary changes).
+- **Linux: logged out after a reboot**: the kernel keyring is cleared on reboot; log in again or set
+  `BEEPCLI_TOKEN`.
+- **Odd characters in the interface**: use a recent terminal (Windows Terminal on Windows) with a font
+  that has emoji.
 
 ## Development
 
@@ -264,6 +320,20 @@ Workspace layout:
 On macOS, each rebuild changes the binary signature, so the keychain may ask again for access
 to the `beepcli` item: choose "Always Allow".
 
+CI (`.github/workflows/ci.yml`) checks formatting, clippy and tests on Linux, macOS and Windows, and
+builds with Rust 1.88. To release a version:
+
+1. Set the version in the root `Cargo.toml` and add its section to `CHANGELOG.md`.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The release workflow builds the binaries (`.tar.gz` for macOS and Linux, `.zip` for Windows) and
+publishes the GitHub release with their checksums and the changelog section as release notes.
+
 ## License
 
 MIT
+
+## Made with Claude
+
+beepcli was designed and written with [Claude](https://www.anthropic.com/claude), Anthropic's AI
+assistant, in a pair-programming workflow: every change was reviewed and tested before being merged.

@@ -84,7 +84,8 @@ impl Screen {
     fn enter(mouse: bool) -> anyhow::Result<Self> {
         let terminal = ratatui::try_init()?;
         let mut out = std::io::stdout();
-        execute!(out, EnableBracketedPaste, EnableFocusChange)?;
+        // Unsupported by the legacy Windows console; pasting then arrives as key presses.
+        let _ = execute!(out, EnableBracketedPaste, EnableFocusChange);
         if mouse {
             execute!(out, EnableMouseCapture)?;
         }
@@ -357,7 +358,13 @@ async fn send(
 }
 
 fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+    let rest = path
+        .strip_prefix("~/")
+        .or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows)));
+    let home = ["HOME", "USERPROFILE"]
+        .into_iter()
+        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()));
+    match (rest, home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(path),
     }
