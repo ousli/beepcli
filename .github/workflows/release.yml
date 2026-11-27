@@ -64,7 +64,7 @@ jobs:
             archive="$name.tar.gz"
             tar -czf "$archive" "$name"
           fi
-          # Same "<hash>  <file>" format everywhere, for `shasum -c` and the Homebrew formula script.
+          # Same "<hash>  <file>" format everywhere, so that `shasum -c` works on every platform.
           if command -v sha256sum > /dev/null; then sum=$(sha256sum "$archive"); else sum=$(shasum -a 256 "$archive"); fi
           printf '%s  %s\n' "${sum%% *}" "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v7
@@ -89,8 +89,6 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Write the Homebrew formula
-        run: scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist > dist/beepcli.rb
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,40 +99,3 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "beepcli $GITHUB_REF_NAME" --notes-file notes.md
-      - uses: actions/upload-artifact@v7
-        with:
-          name: homebrew-formula
-          path: dist/beepcli.rb
-
-  homebrew:
-    name: Update the Homebrew tap
-    needs: release
-    runs-on: ubuntu-latest
-    # Needs a HOMEBREW_TAP_TOKEN secret allowed to push to ousli/homebrew-tap; skipped otherwise.
-    env:
-      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-    steps:
-      - name: Check for the tap token
-        id: token
-        run: echo "present=$([ -n "$HOMEBREW_TAP_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
-        if: steps.token.outputs.present == 'true'
-        with:
-          name: homebrew-formula
-      - uses: actions/checkout@v7
-        if: steps.token.outputs.present == 'true'
-        with:
-          repository: ousli/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          path: tap
-      - name: Commit the formula
-        if: steps.token.outputs.present == 'true'
-        run: |
-          mkdir -p tap/Formula
-          cp beepcli.rb tap/Formula/beepcli.rb
-          cd tap
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/beepcli.rb
-          git commit -m "beepcli $GITHUB_REF_NAME"
-          git push

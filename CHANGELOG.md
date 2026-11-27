@@ -23,5 +23,4 @@ First release.
 - Interactive interface (`tui`) with a live chat list, conversation and composer.
 - Local SQLite index (`index sync/watch/status/clear`) for fast, offline, accent-insensitive search
   with `--local`.
-- Prebuilt binaries for macOS (Apple silicon, Intel), Linux (x86_64, arm64) and Windows (x86_64),
-  and a Homebrew formula.
+- Prebuilt binaries for macOS (Apple silicon, Intel), Linux (x86_64, arm64) and Windows (x86_64).

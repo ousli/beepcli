@@ -14,7 +14,7 @@ beepcli only talks to Beeper Desktop, on your own computer, through the
 ## Quick start
 
 1. In Beeper Desktop, turn on **Settings → Developers → Beeper Desktop API**.
-2. [Install beepcli](#install), for example with `brew install ousli/tap/beepcli`.
+2. [Install beepcli](#install): download it from the [releases page](https://github.com/ousli/beepcli/releases).
 3. Log in: a browser tab opens, then approve beepcli in Beeper Desktop.
 
    ```sh
@@ -60,12 +60,6 @@ beepcli remind "Alice" tomorrow 18:30
   best results.
 
 ## Install
-
-**macOS and Linux**, with [Homebrew](https://brew.sh):
-
-```sh
-brew install ousli/tap/beepcli
-```
 
 **Prebuilt binaries** for macOS (Apple silicon, Intel), Linux (x86_64, arm64) and Windows (x86_64) are
 attached to each [GitHub release](https://github.com/ousli/beepcli/releases): extract the archive and put
@@ -332,9 +326,8 @@ builds with Rust 1.88. To release a version:
 1. Set the version in the root `Cargo.toml` and add its section to `CHANGELOG.md`.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 
-The release workflow builds the binaries (`.tar.gz` for macOS and Linux, `.zip` for Windows), publishes the GitHub release with checksums and a Homebrew
-formula (`beepcli.rb`), and commits the formula to `ousli/homebrew-tap` when the `HOMEBREW_TAP_TOKEN`
-secret is set.
+The release workflow builds the binaries (`.tar.gz` for macOS and Linux, `.zip` for Windows) and
+publishes the GitHub release with their checksums and the changelog section as release notes.
 
 ## License
 
