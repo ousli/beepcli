@@ -47,6 +47,7 @@ pub async fn list(ctx: &Context, args: ChatsListArgs) -> anyhow::Result<i32> {
         })
         .await?
     };
+    sort_recent(&mut chats);
     chats.truncate(args.limit);
     print_chats(ctx, &chats, "No chats.")
 }
@@ -83,6 +84,11 @@ pub async fn show(ctx: &Context, chat: &str) -> anyhow::Result<i32> {
     }
     print!("{}", render_details(&chat));
     Ok(0)
+}
+
+/// Most recently active first; chats without activity go last. Stable for equal times.
+pub fn sort_recent(chats: &mut [Chat]) {
+    chats.sort_by_cached_key(|c| std::cmp::Reverse(c.last_activity.as_deref().and_then(format::parse_time)));
 }
 
 pub fn page_size(limit: usize) -> u32 {
@@ -235,6 +241,26 @@ mod tests {
     fn fixture(name: &str) -> serde_json::Value {
         let path = format!("{}/../beepcli-core/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn chats_are_sorted_most_recent_first() {
+        let chats: Vec<Chat> = serde_json::from_value(fixture("list_chats.json")["items"].clone()).unwrap();
+        let chat = |id: &str, at: Option<&str>| {
+            let mut c = chats[0].clone();
+            c.id = id.into();
+            c.last_activity = at.map(Into::into);
+            c
+        };
+        let mut list = vec![
+            chat("old", Some("2026-05-01T10:00:00.000Z")),
+            chat("none", None),
+            chat("offset", Some("2026-11-27T09:00:00+01:00")),
+            chat("new", Some("2026-11-27T08:30:00.000Z")),
+        ];
+        sort_recent(&mut list);
+        let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["new", "offset", "old", "none"]);
     }
 
     #[test]

@@ -64,12 +64,12 @@ cargo install --path crates/beepcli
 | `beepcli auth clear` | Remove the stored token |
 | `beepcli doctor` | Check API, token, scopes, accounts and real-time support (exit 1 on failure) |
 | `beepcli accounts` | List connected messaging accounts |
-| `beepcli chats list [-n 25] [--unread] [--inbox primary\|low-priority\|archive] [--type single\|group] [--label L] [--no-muted] [-a ACCOUNT]` | Chats by last activity, with the last message when no filter is used |
+| `beepcli chats list [-n 25] [--unread] [--inbox primary\|low-priority\|archive] [--type single\|group] [--label L] [--no-muted] [-a ACCOUNT]` | Chats by last activity (most recent first), with the last message when no filter is used |
 | `beepcli chats search QUERY [--participants] [-a ACCOUNT] [-n 20]` | Search chats by title (or participant names) |
 | `beepcli chats show CHAT` | Chat details and participants |
 | `beepcli messages list CHAT [-n 30] [--ids]` | Latest messages of a chat, oldest first, grouped by day |
 | `beepcli messages search [QUERY] [-c CHAT] [-a ACCOUNT] [--sender me\|others\|ID] [--after DATE] [--before DATE] [--media image\|video\|link\|file\|any] [--type single\|group] [--low-priority] [-n 20]` | Search messages across chats |
-| `beepcli inbox [-n 50] [--inbox primary\|low-priority\|archive] [--no-muted] [-a ACCOUNT]` | Chats with unread messages (`primary` = not archived and not low priority, filtered locally) |
+| `beepcli inbox [-n 50] [--inbox primary\|low-priority\|archive] [--no-muted] [-a ACCOUNT]` | Chats with unread messages, most recent first (`primary` = not archived and not low priority, filtered locally) |
 | `beepcli search QUERY` | Top chats, groups and messages at once |
 | `beepcli labels` | Chat labels |
 | `beepcli api get PATH [-q KEY=VALUE]...` | Raw authenticated `GET` on any API path |

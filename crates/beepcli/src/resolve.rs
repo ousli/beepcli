@@ -40,8 +40,7 @@ pub async fn chat(client: &Client, input: &str, on_duplicate: OnDuplicate) -> an
     let candidates = client.search_chats(&search, &Cursor::default()).await?.items;
     let wanted = fold(input);
     let (mut exact, others): (Vec<Chat>, Vec<Chat>) = candidates.into_iter().partition(|c| fold(&c.title) == wanted);
-    // RFC 3339 timestamps in UTC sort lexicographically.
-    exact.sort_by(|a, b| b.last_activity.cmp(&a.last_activity));
+    crate::commands::chats::sort_recent(&mut exact);
 
     match (exact.len(), others.len()) {
         (1, _) => Ok(exact.remove(0)),

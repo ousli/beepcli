@@ -1,7 +1,7 @@
 use beepcli_core::{ChatSearch, paginate_where};
 
 use crate::cli::InboxArgs;
-use crate::commands::chats::{chats_table, page_size, print_chats};
+use crate::commands::chats::{chats_table, page_size, print_chats, sort_recent};
 use crate::context::Context;
 use crate::format::{self, Table, truncate};
 use crate::resolve;
@@ -26,6 +26,7 @@ pub async fn inbox(ctx: &Context, args: InboxArgs) -> anyhow::Result<i32> {
         },
     )
     .await?;
+    sort_recent(&mut chats);
     chats.truncate(args.limit);
     print_chats(ctx, &chats, "No unread chats.")
 }
