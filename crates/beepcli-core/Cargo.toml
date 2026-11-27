@@ -5,7 +5,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+homepage.workspace = true
+readme.workspace = true
 description = "Async client for the Beeper Desktop API"
+keywords = ["beeper", "matrix", "chat", "messaging", "api"]
+categories = ["api-bindings", "asynchronous"]
 
 [dependencies]
 base64 = "0.22.1"

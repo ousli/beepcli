@@ -1,33 +1,46 @@
 # beepcli
 
+[![CI](https://github.com/ousli/beepcli/actions/workflows/ci.yml/badge.svg)](https://github.com/ousli/beepcli/actions/workflows/ci.yml)
+
 Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the local
-[Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
-in the terminal (CLI + interactive TUI), fast local search and scriptable output.
+[Beeper Desktop API](https://developers.beeper.com/desktop-api): real-time messages in the terminal
+(CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Browser login, read, real-time, write, reminder and archive commands,
-> the interactive interface and the local search index work.
+> beepcli is an independent project, not affiliated with or endorsed by Beeper.
 
-## Roadmap
+## Features
 
-- [x] Setup: token in the system keychain, `doctor`
-- [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
-- [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
-- [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
-- [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
-- [x] Interactive TUI with live inbox and conversation (`beepcli tui`)
-- [x] Local SQLite index for fast, offline search (`beepcli index`, `--local`)
-- [x] OAuth browser login (PKCE): `beepcli auth login` / `auth logout`
+- Login through the browser (OAuth + PKCE, approved in Beeper Desktop); token in the system keychain
+- Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
+- Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
+- Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
+- Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
+- Interactive TUI with live inbox and conversation (`beepcli tui`)
+- Local SQLite index for fast, offline search (`beepcli index`, `--local`)
 
 ## Requirements
 
 - Beeper Desktop running on the same machine, with **Settings → Developers → Beeper Desktop API** enabled
   (it listens on `http://localhost:23373`).
-- Rust 1.88+ to build from source.
+- macOS or Linux. Windows builds are untested.
 
-## Install (from source)
+## Install
+
+With [Homebrew](https://brew.sh) (macOS and Linux):
 
 ```sh
-cargo install --path crates/beepcli
+brew install ousli/tap/beepcli
+```
+
+Prebuilt binaries for macOS (Apple silicon, Intel) and Linux (x86_64, arm64) are attached to each
+[GitHub release](https://github.com/ousli/beepcli/releases): extract the archive and put `beepcli` in
+your `PATH`. The macOS binaries are not notarized: if macOS blocks a downloaded binary, run
+`xattr -d com.apple.quarantine beepcli`.
+
+From source (Rust 1.88+):
+
+```sh
+cargo install --locked --git https://github.com/ousli/beepcli beepcli
 ```
 
 ## Setup
@@ -243,7 +256,9 @@ Precedence: flag > environment > config file > default. Environment tokens overr
 which is handy for scripts and CI.
 
 The config file is `config.toml` in `$BEEPCLI_CONFIG_DIR`, else `$XDG_CONFIG_HOME/beepcli`,
-else `~/.config/beepcli`. Tokens are stored per API URL (keychain service `beepcli`).
+else `~/.config/beepcli`. Tokens are stored per API URL (keychain service `beepcli`): in the macOS
+Keychain, the Windows Credential Manager or the Linux kernel keyring. The Linux kernel keyring is
+cleared on reboot: log in again, or set `BEEPCLI_TOKEN`.
 
 ## Development
 
@@ -263,6 +278,16 @@ Workspace layout:
 
 On macOS, each rebuild changes the binary signature, so the keychain may ask again for access
 to the `beepcli` item: choose "Always Allow".
+
+CI (`.github/workflows/ci.yml`) checks formatting, clippy and tests on Linux and macOS, and builds with
+Rust 1.88. To release a version:
+
+1. Set the version in the root `Cargo.toml` and add its section to `CHANGELOG.md`.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The release workflow builds the binaries, publishes the GitHub release with checksums and a Homebrew
+formula (`beepcli.rb`), and commits the formula to `ousli/homebrew-tap` when the `HOMEBREW_TAP_TOKEN`
+secret is set.
 
 ## License
 

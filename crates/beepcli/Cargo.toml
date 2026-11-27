@@ -5,7 +5,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+homepage.workspace = true
+readme.workspace = true
 description = "Terminal client for Beeper Desktop: real-time messages, TUI, scripting"
+keywords = ["beeper", "chat", "messaging", "tui", "cli"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 anyhow = "1.0.105"
