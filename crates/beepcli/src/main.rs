@@ -68,6 +68,10 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::React(args) => commands::write::react(&ctx, args).await,
         Command::MarkRead(args) => commands::write::mark(&ctx, args, true).await,
         Command::MarkUnread(args) => commands::write::mark(&ctx, args, false).await,
+        Command::Archive(args) => commands::organize::archive(&ctx, args, true).await,
+        Command::Unarchive(args) => commands::organize::archive(&ctx, args, false).await,
+        Command::Remind(args) => commands::organize::remind(&ctx, args).await,
+        Command::Reminders(args) => commands::organize::reminders(&ctx, args).await,
         Command::Api(ApiCommand::Get { path, query }) => commands::api::get(&ctx, &path, &query).await,
     }
 }

@@ -1,4 +1,5 @@
 //! Commands that send or change something: `send`, `edit`, `delete`, `react`, `mark-read`, `mark-unread`.
+//! The confirmation prompt is shared with [`super::organize`].
 //!
 //! Sending, editing and deleting ask for confirmation on the terminal unless `--yes` is given.
 //! In read-only mode the client refuses every write before any request.
@@ -178,7 +179,7 @@ pub async fn mark(ctx: &Context, args: MarkArgs, read: bool) -> anyhow::Result<i
 }
 
 /// Fails before resolving anything or asking for confirmation.
-fn ensure_writable(ctx: &Context, action: &str) -> anyhow::Result<()> {
+pub(crate) fn ensure_writable(ctx: &Context, action: &str) -> anyhow::Result<()> {
     if ctx.client.is_read_only() {
         return Err(Error::ReadOnly {
             action: action.to_owned(),
@@ -216,7 +217,7 @@ fn read_file(path: &Path) -> anyhow::Result<(String, Vec<u8>)> {
     Ok((name, data))
 }
 
-fn chat_label(chat: &Chat) -> String {
+pub(crate) fn chat_label(chat: &Chat) -> String {
     format!("{} ({})", format::one_line(&chat.title), chat.network)
 }
 
@@ -257,7 +258,7 @@ fn human_size(bytes: usize) -> String {
 
 /// Shows `summary` and asks `question [y/N]` on the terminal, even when standard input is a pipe.
 /// Without a terminal, `--yes` is required.
-fn confirm(summary: &str, question: &str, yes: bool) -> anyhow::Result<()> {
+pub(crate) fn confirm(summary: &str, question: &str, yes: bool) -> anyhow::Result<()> {
     if yes {
         return Ok(());
     }

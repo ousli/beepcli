@@ -83,6 +83,18 @@ pub enum Command {
     /// Mark chats as unread
     MarkUnread(MarkArgs),
 
+    /// Archive chats, by name or in bulk with filters (e.g. --read --older-than 30d)
+    Archive(ArchiveArgs),
+
+    /// Move chats back from the archive, by name or in bulk with filters
+    Unarchive(ArchiveArgs),
+
+    /// Set or clear a reminder on a chat
+    Remind(RemindArgs),
+
+    /// List chats with a reminder, soonest first
+    Reminders(RemindersArgs),
+
     /// Call the Beeper Desktop API directly
     #[command(subcommand)]
     Api(ApiCommand),
@@ -306,6 +318,98 @@ pub struct ConfirmArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ArchiveArgs {
+    /// Chat IDs, local chat IDs or titles. Without them, the filters select the chats
+    #[arg(
+        value_name = "CHAT",
+        conflicts_with_all = ["older_than", "read", "muted", "low_priority", "kind", "label", "accounts", "all"]
+    )]
+    pub chats: Vec<String>,
+
+    /// Only chats without activity for this long (30d, 4w, 1y), or since this date (2026-05-01)
+    #[arg(long, value_name = "AGE")]
+    pub older_than: Option<String>,
+
+    /// Only chats without unread messages
+    #[arg(long)]
+    pub read: bool,
+
+    /// Only muted chats
+    #[arg(long)]
+    pub muted: bool,
+
+    /// Only low-priority chats
+    #[arg(long)]
+    pub low_priority: bool,
+
+    /// Only direct chats or only groups
+    #[arg(long = "type", value_enum)]
+    pub kind: Option<ChatKind>,
+
+    /// Only chats with this label (name or ID)
+    #[arg(long)]
+    pub label: Option<String>,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+
+    /// Select every chat (needed when no CHAT and no filter is given)
+    #[arg(long)]
+    pub all: bool,
+
+    /// Maximum number of chats changed at once
+    #[arg(short = 'n', long, default_value_t = 1000)]
+    pub limit: usize,
+
+    /// Only list the chats that would change
+    #[arg(long)]
+    pub dry_run: bool,
+
+    #[command(flatten)]
+    pub confirm: ConfirmArgs,
+}
+
+impl ArchiveArgs {
+    pub fn has_filters(&self) -> bool {
+        self.older_than.is_some()
+            || self.read
+            || self.muted
+            || self.low_priority
+            || self.kind.is_some()
+            || self.label.is_some()
+            || !self.filter.accounts.is_empty()
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct RemindArgs {
+    /// Chat ID, local chat ID or title
+    pub chat: String,
+
+    /// When: 30m, 2h, 3d, 18:00, tomorrow, tomorrow 14:00, friday, 2026-12-24 10:00… (a day alone means 09:00)
+    #[arg(value_name = "WHEN", required_unless_present = "clear", conflicts_with = "clear")]
+    pub when: Vec<String>,
+
+    /// Cancel the reminder if someone writes in the chat before it triggers
+    #[arg(long, conflicts_with = "clear")]
+    pub cancel_on_reply: bool,
+
+    /// Remove the chat's reminder
+    #[arg(long)]
+    pub clear: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RemindersArgs {
+    /// Maximum number of chats
+    #[arg(short = 'n', long, default_value_t = 50)]
+    pub limit: usize,
+
+    #[command(flatten)]
+    pub filter: AccountFilter,
+}
+
+#[derive(Debug, Args)]
 pub struct InboxArgs {
     /// Maximum number of chats
     #[arg(short = 'n', long, default_value_t = 50)]
@@ -401,7 +505,7 @@ pub struct MessagesSearchArgs {
     #[arg(long)]
     pub sender: Option<String>,
 
-    /// Only messages after this date (YYYY-MM-DD, RFC 3339 or 30m/2h/7d/4w ago)
+    /// Only messages after this date (YYYY-MM-DD, RFC 3339 or 30m/2h/7d/4w/1y ago)
     #[arg(long, value_name = "DATE")]
     pub after: Option<String>,
 
@@ -526,6 +630,35 @@ mod tests {
                 .unwrap()
                 .read_only
         );
+    }
+
+    #[test]
+    fn archive_and_remind_arguments() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["beepcli"], args].concat());
+        let Command::Archive(args) = parse(&["archive", "--read", "--older-than", "30d", "--dry-run"])
+            .unwrap()
+            .command
+        else {
+            panic!("wrong command")
+        };
+        assert!(args.has_filters() && args.chats.is_empty() && args.dry_run);
+        let Command::Unarchive(args) = parse(&["unarchive", "Bob", "Alice"]).unwrap().command else {
+            panic!("wrong command")
+        };
+        assert!(!args.has_filters() && args.chats.len() == 2);
+        assert!(
+            parse(&["archive", "Bob", "--read"]).is_err(),
+            "names and filters are exclusive"
+        );
+        assert!(parse(&["archive", "Bob", "-a", "whatsapp"]).is_err());
+
+        let Command::Remind(args) = parse(&["remind", "Bob", "tomorrow", "14:00"]).unwrap().command else {
+            panic!("wrong command")
+        };
+        assert_eq!(args.when.join(" "), "tomorrow 14:00");
+        assert!(parse(&["remind", "Bob"]).is_err(), "WHEN or --clear is required");
+        assert!(parse(&["remind", "Bob", "--clear"]).is_ok());
+        assert!(parse(&["remind", "Bob", "2h", "--clear"]).is_err());
     }
 
     #[test]

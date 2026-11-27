@@ -4,7 +4,7 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read, real-time and write commands work; reminders, bulk archive and the TUI are next.
+> **Status: early development.** Setup, read, real-time, write, reminder and archive commands work; the TUI is next.
 
 ## Roadmap
 
@@ -12,7 +12,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 - [x] Read: accounts, chats, messages, unread inbox, search, `--json` / `--template` / `--jq`
 - [x] Real-time: `tail` / `follow` over the Beeper WebSocket, with polling fallback
 - [x] Write: send (text, reply, file), edit, delete, react, mark read/unread, confirmation and `--read-only`
-- [ ] Reminders and bulk archive
+- [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
 - [ ] Interactive TUI with live inbox and conversation
 - [ ] Local SQLite index for fast search
 - [ ] OAuth browser login (PKCE)
@@ -75,12 +75,15 @@ cargo install --path crates/beepcli
 | `beepcli api get PATH [-q KEY=VALUE]...` | Raw authenticated `GET` on any API path |
 | `beepcli tail [CHAT]... [-a ACCOUNT] [--no-muted] [--raw] [STREAM]` | New messages from all chats (or only these) as they arrive, one line each |
 | `beepcli follow CHAT [-n 10] [--ids] [STREAM]` | The last messages of a chat, then new ones as they arrive |
-
 | `beepcli send CHAT [TEXT...] [-f FILE] [-r MESSAGE] [-y]` | Send a message (Markdown), optionally as a reply or with a file; `-` reads the text from stdin |
 | `beepcli edit CHAT MESSAGE TEXT... [-y]` | Edit one of my messages |
 | `beepcli delete CHAT MESSAGE [--for-me] [-y]` | Delete a message, for everyone by default |
 | `beepcli react CHAT MESSAGE REACTION [--remove]` | Add (or remove) a reaction: an emoji or a shortcode |
 | `beepcli mark-read CHAT...` / `beepcli mark-unread CHAT...` | Mark chats as read or unread |
+| `beepcli archive CHAT...` / `beepcli unarchive CHAT...` | Archive chats, or move them back to the inbox |
+| `beepcli archive [--older-than AGE] [--read] [--muted] [--low-priority] [--type single\|group] [--label L] [-a ACCOUNT] [--all] [-n 1000] [--dry-run] [-y]` | Archive in bulk the chats matching all the filters (`unarchive` takes the same options) |
+| `beepcli remind CHAT WHEN... [--cancel-on-reply]` / `beepcli remind CHAT --clear` | Set (or replace) a chat reminder, or remove it |
+| `beepcli reminders [-n 50] [-a ACCOUNT]` | Chats with a reminder, soonest first |
 
 `STREAM` options: `--incoming` (hide my messages), `--all-events` (also reactions and other updates,
 chat changes), `--poll` (HTTP polling instead of the WebSocket), `--poll-interval SECONDS` (default 3),
@@ -96,7 +99,10 @@ Arguments:
 - `MESSAGE`: a message ID (shown by `messages list --ids` and `follow --ids`) or `last`: my latest
   message for `edit` and `delete`, the latest message from someone else for `send -r` and `react`.
 - `ACCOUNT` (`-a`, repeatable): an account ID or a network name (`whatsapp`, `instagram`…).
-- `DATE`: `2026-05-01` (local midnight), RFC 3339, or a duration ago: `30m`, `2h`, `7d`, `4w`.
+- `DATE` and `AGE`: `2026-05-01` (local midnight), RFC 3339, or a duration ago: `30m`, `2h`, `7d`, `4w`, `1y`.
+- `WHEN`: a delay (`30m`, `2h`, `3d`, `1w`, optionally after `in`), a time (`18:00`: today, or tomorrow
+  once passed), a day (`today`, `tomorrow`, `friday`, `2026-12-24`) optionally followed by a time, or
+  RFC 3339. A day alone means 09:00 local time.
 
 ### Output formats
 
@@ -115,7 +121,7 @@ beepcli messages search invoice --after 30d --jq '.[] | "\(.chat.title): \(.text
 beepcli chats list -n 200 --jq 'group_by(.network) | map({network: .[0].network, chats: length})'
 ```
 
-Global flags: `--base-url URL`, `--json`, `--template`, `--jq`.
+Global flags: `--base-url URL`, `--json`, `--template`, `--jq`, `--read-only`.
 
 `tail` and `follow` print one JSON object per line (NDJSON) with `--json`, `--template` and `--jq`;
 each message gets an `event` field (`history`, `new`, `edited`, `updated`, `deleted`) and a `chat`
@@ -130,8 +136,11 @@ beepcli follow "Family" -n 20
 
 - `send`, `edit` and `delete` show what they are about to do and ask `[y/N]` on the terminal (even when
   the text comes from a pipe). Without a terminal (scripts, cron), pass `-y/--yes`.
+- Bulk `archive` / `unarchive` (filters instead of chat names) list the selected chats and ask for
+  confirmation; `--dry-run` only lists them. Without a chat name, at least one filter or `--all` is
+  required. Pinned chats are never archived in bulk, and at most `-n` chats (1000) are changed at once.
 - Read-only mode refuses every command that sends or changes something, before any request:
-  `--read-only`, `BEEPCLI_READ_ONLY=1` or `read_only = true` in the config file.
+  `--read-only`, `BEEPCLI_READ_ONLY=1` or `read_only = true` in the config file. `--dry-run` still works.
 - Beeper recommends personal use only: networks may restrict accounts that send too much.
 
 ```sh
@@ -140,6 +149,9 @@ beepcli send 1234 -r last "Sounds good" -y
 git log -1 --format=%B | beepcli send 1234 - -y
 beepcli send 1234 -f ~/Pictures/photo.jpg "Look!"
 beepcli react 1234 last 👍
+beepcli archive --read --older-than 6w --dry-run
+beepcli archive --read --muted -a instagram
+beepcli remind "Alice" tomorrow 18:30 --cancel-on-reply
 ```
 
 ### Real time

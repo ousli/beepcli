@@ -1,7 +1,7 @@
 //! Human-readable formatting: times, widths, tables and message summaries.
 
 use beepcli_core::models::Message;
-use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub fn parse_time(s: &str) -> Option<DateTime<Local>> {
@@ -41,7 +41,7 @@ pub fn ago(t: DateTime<Local>, now: DateTime<Local>) -> String {
     }
 }
 
-/// Parses a date argument: `2026-05-01` (local midnight), RFC 3339, or relative `30m`, `2h`, `7d`, `4w`.
+/// Parses a date argument: `2026-05-01` (local midnight), RFC 3339, or relative `30m`, `2h`, `7d`, `4w`, `1y`.
 pub fn parse_date_arg(s: &str, now: DateTime<Utc>) -> anyhow::Result<DateTime<Utc>> {
     let s = s.trim();
     if let Ok(t) = DateTime::parse_from_rfc3339(s) {
@@ -53,21 +53,91 @@ pub fn parse_date_arg(s: &str, now: DateTime<Utc>) -> anyhow::Result<DateTime<Ut
             return Ok(t.with_timezone(&Utc));
         }
     }
-    if let Some(unit) = s.chars().last() {
-        if let Ok(n) = s[..s.len() - unit.len_utf8()].parse::<i64>() {
-            let delta = match unit {
-                'm' => Some(Duration::minutes(n)),
-                'h' => Some(Duration::hours(n)),
-                'd' => Some(Duration::days(n)),
-                'w' => Some(Duration::weeks(n)),
-                _ => None,
-            };
-            if let Some(delta) = delta {
-                return Ok(now - delta);
-            }
-        }
+    if let Some(delta) = parse_duration(s) {
+        return Ok(now - delta);
     }
-    anyhow::bail!("invalid date `{s}`: use YYYY-MM-DD, RFC 3339 or a duration like 30m, 2h, 7d, 4w")
+    anyhow::bail!("invalid date `{s}`: use YYYY-MM-DD, RFC 3339 or a duration like 30m, 2h, 7d, 4w, 1y")
+}
+
+/// `30m`, `2h`, `7d`, `4w` or `1y` (365 days).
+fn parse_duration(s: &str) -> Option<Duration> {
+    let unit = s.chars().last()?;
+    let n = s[..s.len() - unit.len_utf8()].parse::<i64>().ok()?;
+    match unit {
+        'm' => Some(Duration::minutes(n)),
+        'h' => Some(Duration::hours(n)),
+        'd' => Some(Duration::days(n)),
+        'w' => Some(Duration::weeks(n)),
+        'y' => Some(Duration::days(365 * n)),
+        _ => None,
+    }
+}
+
+/// Hour of a reminder given as a day without a time (`tomorrow`, `friday`, `2026-12-24`).
+const DEFAULT_HOUR: u32 = 9;
+
+/// Parses a future time: `30m`/`2h`/`3d`/`1w` from now (an optional `in ` prefix is allowed),
+/// `18:00` (today, or tomorrow once passed), `tomorrow`, `friday`, `2026-12-24`, each optionally
+/// followed by a time, or RFC 3339. A day without a time means 09:00.
+pub fn parse_when(input: &str, now: DateTime<Local>) -> anyhow::Result<DateTime<Local>> {
+    let lower = input.trim().to_lowercase();
+    let s = lower.strip_prefix("in ").unwrap_or(&lower).trim();
+    let invalid = || {
+        anyhow::anyhow!(
+            "invalid time `{}`: use a delay (30m, 2h, 3d, 1w), a time (18:00), a day (tomorrow, friday, \
+             2026-12-24) optionally followed by a time, or RFC 3339",
+            input.trim()
+        )
+    };
+    let t = if let Ok(t) = DateTime::parse_from_rfc3339(s) {
+        t.with_timezone(&Local)
+    } else if let Some(delta) = parse_duration(s).filter(|d| *d > Duration::zero()) {
+        now + delta
+    } else {
+        // `2026-12-24t10:00` (lowercased RFC 3339 style without seconds or offset).
+        let s = if s.len() > 10 && s.as_bytes()[10] == b't' {
+            format!("{} {}", &s[..10], &s[11..])
+        } else {
+            s.to_owned()
+        };
+        let mut words: Vec<&str> = s.split_whitespace().collect();
+        let time = match words.last().and_then(|w| NaiveTime::parse_from_str(w, "%H:%M").ok()) {
+            Some(time) => {
+                words.pop();
+                Some(time)
+            }
+            None => None,
+        };
+        let today = now.date_naive();
+        let date = match words.as_slice() {
+            [] if time.is_some() => today,
+            ["today"] => today,
+            ["tomorrow"] => today + Duration::days(1),
+            [day] => match (day.parse::<Weekday>(), NaiveDate::parse_from_str(day, "%Y-%m-%d")) {
+                (Ok(weekday), _) => {
+                    let ahead = (7 + weekday.num_days_from_monday() - today.weekday().num_days_from_monday()) % 7;
+                    today + Duration::days(if ahead == 0 { 7 } else { i64::from(ahead) })
+                }
+                (_, Ok(date)) => date,
+                _ => return Err(invalid()),
+            },
+            _ => return Err(invalid()),
+        };
+        let time = time.unwrap_or_else(|| NaiveTime::from_hms_opt(DEFAULT_HOUR, 0, 0).expect("valid time"));
+        let mut t = Local
+            .from_local_datetime(&date.and_time(time))
+            .earliest()
+            .ok_or_else(invalid)?;
+        // A bare time that has already passed today means tomorrow.
+        if words.is_empty() && t <= now {
+            t += Duration::days(1);
+        }
+        t
+    };
+    if t <= now {
+        anyhow::bail!("`{}` is in the past", input.trim());
+    }
+    Ok(t)
 }
 
 pub fn to_api_time(t: DateTime<Utc>) -> String {
@@ -236,8 +306,34 @@ mod tests {
         let day = parse_date_arg("2026-01-02", now).unwrap().with_timezone(&Local);
         assert_eq!(day.format("%Y-%m-%d %H:%M").to_string(), "2026-01-02 00:00");
         assert!(parse_date_arg("yesterday", now).is_err());
-        assert!(parse_date_arg("5y", now).is_err());
+        assert!(parse_date_arg("5x", now).is_err());
+        assert_eq!(parse_date_arg("1y", now).unwrap(), now - Duration::days(365));
         assert_eq!(to_api_time(now), "2026-05-10T12:00:00.000Z");
+    }
+
+    #[test]
+    fn reminder_times() {
+        // Sunday 10 May 2026, 18:00.
+        let now = local(2026, 5, 10, 18, 0);
+        let when = |s: &str| parse_when(s, now).map(|t| t.format("%a %Y-%m-%d %H:%M").to_string());
+        assert_eq!(when("2h").unwrap(), "Sun 2026-05-10 20:00");
+        assert_eq!(when("in 3d").unwrap(), "Wed 2026-05-13 18:00");
+        assert_eq!(when("20:30").unwrap(), "Sun 2026-05-10 20:30");
+        assert_eq!(when("9:15").unwrap(), "Mon 2026-05-11 09:15", "passed today: tomorrow");
+        assert_eq!(when("Tomorrow").unwrap(), "Mon 2026-05-11 09:00");
+        assert_eq!(when("tomorrow 14:00").unwrap(), "Mon 2026-05-11 14:00");
+        assert_eq!(when("friday").unwrap(), "Fri 2026-05-15 09:00");
+        assert_eq!(
+            when("sun 8:00").unwrap(),
+            "Sun 2026-05-17 08:00",
+            "same weekday: next week"
+        );
+        assert_eq!(when("2026-12-24").unwrap(), "Thu 2026-12-24 09:00");
+        assert_eq!(when("2026-12-24 18:30").unwrap(), "Thu 2026-12-24 18:30");
+        assert_eq!(when("2026-12-24T18:30").unwrap(), "Thu 2026-12-24 18:30");
+        assert!(when("2026-01-01").unwrap_err().to_string().contains("in the past"));
+        assert!(when("today 9:00").unwrap_err().to_string().contains("in the past"));
+        assert!(when("-2h").is_err() && when("later").is_err() && when("").is_err());
     }
 
     #[test]

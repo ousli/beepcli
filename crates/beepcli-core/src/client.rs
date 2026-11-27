@@ -423,6 +423,46 @@ impl Client {
         .await
     }
 
+    /// `POST /v1/chats/{chatID}/archive`: archives the chat, or moves it back with `archived: false`.
+    pub async fn archive(&self, chat_id: &str, archived: bool) -> Result<()> {
+        let body = json!({ "archived": archived });
+        let action = if archived { "archive a chat" } else { "unarchive a chat" };
+        self.write(
+            Method::POST,
+            &["v1", "chats", chat_id, "archive"],
+            Query::new(),
+            Some(&body),
+            action,
+        )
+        .await
+    }
+
+    /// `POST /v1/chats/{chatID}/reminders`. `remind_at` is an RFC 3339 time; with `cancel_on_reply`
+    /// the reminder is dismissed if someone writes in the chat first.
+    pub async fn set_reminder(&self, chat_id: &str, remind_at: &str, cancel_on_reply: bool) -> Result<()> {
+        let body = json!({ "reminder": { "remindAt": remind_at, "dismissOnIncomingMessage": cancel_on_reply } });
+        self.write(
+            Method::POST,
+            &["v1", "chats", chat_id, "reminders"],
+            Query::new(),
+            Some(&body),
+            "set a reminder",
+        )
+        .await
+    }
+
+    /// `DELETE /v1/chats/{chatID}/reminders`.
+    pub async fn clear_reminder(&self, chat_id: &str) -> Result<()> {
+        self.write::<(), ()>(
+            Method::DELETE,
+            &["v1", "chats", chat_id, "reminders"],
+            Query::new(),
+            None,
+            "clear a reminder",
+        )
+        .await
+    }
+
     /// `POST /v1/assets/upload`: uploads a file to attach to a message (max 500 MB).
     pub async fn upload(&self, file_name: &str, data: Vec<u8>) -> Result<Upload> {
         self.check_writable("upload a file")?;
