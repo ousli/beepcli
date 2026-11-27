@@ -10,7 +10,7 @@ pub enum Error {
     Unreachable {
         base_url: String,
         /// Not exposed as `source` so that the user-facing message stays short.
-        cause: reqwest::Error,
+        cause: Box<dyn std::error::Error + Send + Sync>,
     },
 
     #[error("no access token configured (run `beepcli auth set`)")]
@@ -34,6 +34,12 @@ pub enum Error {
 
     #[error("HTTP error: {0}")]
     Http(#[source] reqwest::Error),
+
+    #[error("live events are not available: {message}")]
+    LiveUnsupported { message: String },
+
+    #[error("WebSocket error: {0}")]
+    WebSocket(String),
 
     #[error("invalid base URL `{0}` (expected http:// or https://)")]
     InvalidBaseUrl(String),

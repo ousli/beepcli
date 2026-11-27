@@ -60,6 +60,8 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Inbox(args) => commands::search::inbox(&ctx, args).await,
         Command::Search { query } => commands::search::unified(&ctx, &query).await,
         Command::Labels => commands::search::labels(&ctx).await,
+        Command::Tail(args) => commands::live::tail(&ctx, args).await,
+        Command::Follow(args) => commands::live::follow(&ctx, args).await,
         Command::Api(ApiCommand::Get { path, query }) => commands::api::get(&ctx, &path, &query).await,
     }
 }

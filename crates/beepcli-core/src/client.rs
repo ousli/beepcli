@@ -226,6 +226,29 @@ impl Client {
         self.token.is_some()
     }
 
+    pub(crate) fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    /// `ws://…/v1/ws` for an `http://` base URL.
+    pub(crate) fn ws_url(&self) -> Result<Url> {
+        let mut url = self.url(&["v1", "ws"])?;
+        let scheme = match url.scheme() {
+            "http" => "ws",
+            _ => {
+                return Err(Error::LiveUnsupported {
+                    message: format!(
+                        "only http:// base URLs are supported for live events, not {}",
+                        self.base_url()
+                    ),
+                });
+            }
+        };
+        url.set_scheme(scheme)
+            .map_err(|_| Error::InvalidBaseUrl(self.base_url().to_owned()))?;
+        Ok(url)
+    }
+
     /// `GET /v1/info`. Does not require a token.
     pub async fn info(&self) -> Result<Info> {
         self.get(&["v1", "info"], Query::new(), false).await
@@ -353,7 +376,7 @@ impl Client {
         if e.is_connect() || e.is_timeout() {
             Error::Unreachable {
                 base_url: self.base_url().to_owned(),
-                cause: e,
+                cause: Box::new(e),
             }
         } else {
             Error::Http(e)
