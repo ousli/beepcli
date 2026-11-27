@@ -661,7 +661,16 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
 
 #[derive(Debug, Subcommand)]
 pub enum AuthCommand {
-    /// Store an access token in the system keychain
+    /// Log in through the browser: approve beepcli in Beeper Desktop, the token is saved in the keychain
+    ///
+    /// Uses OAuth with PKCE: beepcli registers itself with Beeper Desktop, opens the authorization page
+    /// and waits for the approval on a local port.
+    Login(LoginArgs),
+
+    /// Revoke the stored token in Beeper Desktop and remove it from the system keychain
+    Logout,
+
+    /// Store an access token created by hand in the system keychain
     ///
     /// Create the token in Beeper Desktop: Settings → Developers → Approved connections → "+".
     Set {
@@ -677,8 +686,31 @@ pub enum AuthCommand {
     /// Show where the token comes from and whether Beeper Desktop accepts it
     Status,
 
-    /// Remove the stored token from the system keychain
+    /// Remove the stored token from the system keychain, without revoking it
     Clear,
+}
+
+#[derive(Debug, Args)]
+pub struct LoginArgs {
+    /// Permissions to request (comma-separated)
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "read,write")]
+    pub scope: Vec<Scope>,
+
+    /// Print the authorization URL instead of opening the browser
+    #[arg(long)]
+    pub no_browser: bool,
+
+    /// Local port for the browser redirect (default: any free port)
+    #[arg(long, default_value_t = 0)]
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Scope {
+    /// Read accounts, chats and messages
+    Read,
+    /// Send, edit and delete messages, change chats
+    Write,
 }
 
 #[cfg(test)]

@@ -245,6 +245,15 @@ impl Client {
         self.token.is_some()
     }
 
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// Unauthenticated request to an OAuth endpoint.
+    pub(crate) async fn oauth_request<T: DeserializeOwned>(&self, req: RequestBuilder, label: &str) -> Result<T> {
+        self.execute(req, false, label).await
+    }
+
     pub(crate) fn token(&self) -> Option<&str> {
         self.token.as_deref()
     }
@@ -513,7 +522,7 @@ impl Client {
         self.execute(req, true, &label).await
     }
 
-    async fn get<T: DeserializeOwned>(&self, segments: &[&str], query: Query, auth: bool) -> Result<T> {
+    pub(crate) async fn get<T: DeserializeOwned>(&self, segments: &[&str], query: Query, auth: bool) -> Result<T> {
         let mut url = self.url(segments)?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(&query);
@@ -556,17 +565,14 @@ impl Client {
         }
 
         let err: ErrorBody = serde_json::from_slice(&body).unwrap_or_default();
-        let message = if err.message.is_empty() {
-            status.canonical_reason().unwrap_or("unknown error").to_owned()
-        } else {
-            err.message
-        };
+        let (code, message) = err.into_parts();
+        let message = message.unwrap_or_else(|| status.canonical_reason().unwrap_or("unknown error").to_owned());
         Err(match status {
             StatusCode::UNAUTHORIZED => Error::Unauthorized { message },
             StatusCode::NOT_FOUND => Error::NotFound { message },
             _ => Error::Api {
                 status: status.as_u16(),
-                code: err.code,
+                code,
                 message,
             },
         })

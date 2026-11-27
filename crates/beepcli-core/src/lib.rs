@@ -4,6 +4,7 @@ pub mod client;
 pub mod error;
 pub mod live;
 pub mod models;
+pub mod oauth;
 
 pub use client::{
     ChatSearch, Client, Cursor, DEFAULT_BASE_URL, Direction, MessageSearch, Query, paginate, paginate_where,
