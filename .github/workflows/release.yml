@@ -25,7 +25,12 @@ jobs:
             os: ubuntu-22.04
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,13 +54,25 @@ jobs:
         run: |
           name="beepcli-$GITHUB_REF_NAME-$TARGET"
           mkdir "$name"
-          cp "target/$TARGET/release/beepcli" README.md LICENSE CHANGELOG.md "$name/"
-          tar -czf "$name.tar.gz" "$name"
-          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          cp README.md LICENSE CHANGELOG.md "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/beepcli.exe" "$name/"
+            archive="$name.zip"
+            7z a -tzip "$archive" "$name" > /dev/null
+          else
+            cp "target/$TARGET/release/beepcli" "$name/"
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+          fi
+          # Same "<hash>  <file>" format everywhere, for `shasum -c` and the Homebrew formula script.
+          if command -v sha256sum > /dev/null; then sum=$(sha256sum "$archive"); else sum=$(shasum -a 256 "$archive"); fi
+          printf '%s  %s\n' "${sum%% *}" "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: beepcli-*.tar.gz*
+          path: |
+            beepcli-*.tar.gz*
+            beepcli-*.zip*
           if-no-files-found: error
 
   release:

@@ -288,6 +288,13 @@ fn terminal() -> Option<Terminal> {
         let writer = tty.try_clone().ok()?;
         return Some((Box::new(std::io::BufReader::new(tty)), Box::new(writer)));
     }
+    #[cfg(windows)]
+    if let (Ok(input), Ok(output)) = (
+        std::fs::OpenOptions::new().read(true).write(true).open("CONIN$"),
+        std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$"),
+    ) {
+        return Some((Box::new(std::io::BufReader::new(input)), Box::new(output)));
+    }
     if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
         return Some((Box::new(std::io::stdin().lock()), Box::new(std::io::stderr())));
     }

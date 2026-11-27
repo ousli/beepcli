@@ -16,7 +16,7 @@ use crate::output::Output;
 
 #[tokio::main]
 async fn main() {
-    restore_sigpipe();
+    platform_setup();
     let cli = Cli::parse();
     match run(cli).await {
         Ok(code) => std::process::exit(code),
@@ -28,12 +28,32 @@ async fn main() {
 }
 
 /// Exit quietly when the output is piped into a command that stops reading (`beepcli … | head`),
-/// instead of panicking on a broken pipe.
-fn restore_sigpipe() {
+/// instead of panicking on a broken pipe. On Windows, also turn on ANSI escape codes.
+fn platform_setup() {
     #[cfg(unix)]
     // SAFETY: called once at startup, before any other thread could install a handler.
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+    #[cfg(windows)]
+    {
+        crossterm::ansi_support::supports_ansi();
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap_or_default();
+            // ERROR_NO_DATA and ERROR_BROKEN_PIPE; the rest of the message is localized.
+            if message.starts_with("failed printing to stdout")
+                && (message.contains("(os error 232)") || message.contains("(os error 109)"))
+            {
+                std::process::exit(0);
+            }
+            hook(info);
+        }));
     }
 }
 
