@@ -13,7 +13,7 @@ pub enum Error {
         cause: Box<dyn std::error::Error + Send + Sync>,
     },
 
-    #[error("no access token configured (run `beepcli auth set`)")]
+    #[error("no access token configured (run `beepcli auth login`)")]
     MissingToken,
 
     #[error("access token rejected by Beeper Desktop: {message}")]
@@ -49,15 +49,40 @@ pub enum Error {
     #[error("upload failed: {0}")]
     Upload(String),
 
+    #[error("authorization failed: {0}")]
+    Authorization(String),
+
     #[error("invalid base URL `{0}` (expected http:// or https://)")]
     InvalidBaseUrl(String),
 }
 
-/// Error body returned by the API: `{"message": "...", "code": "..."}`.
+/// Error body returned by the API: `{"message": "...", "code": "..."}`, or by the OAuth endpoints:
+/// `{"error": "...", "error_description": "..."}`.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct ErrorBody {
     #[serde(default)]
-    pub message: String,
+    message: String,
     #[serde(default)]
-    pub code: String,
+    code: String,
+    #[serde(default)]
+    error: Option<serde_json::Value>,
+    #[serde(default)]
+    error_description: Option<String>,
+}
+
+impl ErrorBody {
+    /// `(code, message)`, whichever format the body uses.
+    pub(crate) fn into_parts(self) -> (String, Option<String>) {
+        let error = self.error.as_ref().and_then(|e| e.as_str()).map(str::to_owned);
+        let code = if self.code.is_empty() {
+            error.clone().unwrap_or_default()
+        } else {
+            self.code
+        };
+        let message = [Some(self.message), self.error_description, error]
+            .into_iter()
+            .flatten()
+            .find(|m| !m.is_empty());
+        (code, message)
+    }
 }

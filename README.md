@@ -4,8 +4,8 @@ Terminal client for [Beeper Desktop](https://www.beeper.com/), built on the loca
 [Beeper Desktop API](https://developers.beeper.com/desktop-api). Goal: real-time messages
 in the terminal (CLI + interactive TUI), fast local search and scriptable output.
 
-> **Status: early development.** Setup, read, real-time, write, reminder and archive commands, the
-> interactive interface and the local search index work.
+> **Status: early development.** Browser login, read, real-time, write, reminder and archive commands,
+> the interactive interface and the local search index work.
 
 ## Roadmap
 
@@ -16,7 +16,7 @@ in the terminal (CLI + interactive TUI), fast local search and scriptable output
 - [x] Organise: reminders, archive / unarchive by name or in bulk with filters (`--dry-run`)
 - [x] Interactive TUI with live inbox and conversation (`beepcli tui`)
 - [x] Local SQLite index for fast, offline search (`beepcli index`, `--local`)
-- [ ] OAuth browser login (PKCE)
+- [x] OAuth browser login (PKCE): `beepcli auth login` / `auth logout`
 
 ## Requirements
 
@@ -32,17 +32,24 @@ cargo install --path crates/beepcli
 
 ## Setup
 
-1. In Beeper Desktop: **Settings → Developers → Approved connections → "+"** and create a token.
-2. Store it in the system keychain (input is hidden):
+1. Log in: a browser tab opens, then approve beepcli in Beeper Desktop. The token is saved in the system
+   keychain.
+
+   ```sh
+   beepcli auth login
+   # read-only access:
+   beepcli auth login --scope read
+   ```
+
+   Or create a token by hand in Beeper Desktop (**Settings → Developers → Approved connections → "+"**)
+   and store it (input is hidden; checked before being saved, `--no-verify` to skip):
 
    ```sh
    beepcli auth set
    # or, from a password manager:
    op read op://Private/Beeper/token | beepcli auth set --stdin
    ```
-
-   The token is checked against Beeper Desktop before being saved (`--no-verify` to skip).
-3. Check everything:
+2. Check everything:
 
    ```sh
    beepcli doctor
@@ -60,9 +67,11 @@ cargo install --path crates/beepcli
 
 | Command | Description |
 | --- | --- |
-| `beepcli auth set [--stdin] [--no-verify]` | Store the access token in the system keychain |
+| `beepcli auth login [--scope read,write] [--no-browser] [--port N]` | Log in through the browser and approve in Beeper Desktop (OAuth + PKCE) |
+| `beepcli auth logout` | Revoke the stored token in Beeper Desktop and remove it (exit 1 if revocation fails) |
+| `beepcli auth set [--stdin] [--no-verify]` | Store a token created by hand in the system keychain |
 | `beepcli auth status` | Show the token source and whether Beeper Desktop accepts it (exit 1 if not) |
-| `beepcli auth clear` | Remove the stored token |
+| `beepcli auth clear` | Remove the stored token without revoking it |
 | `beepcli doctor` | Check API, token, scopes, accounts and real-time support (exit 1 on failure) |
 | `beepcli accounts` | List connected messaging accounts |
 | `beepcli chats list [-n 25] [--unread] [--inbox primary\|low-priority\|archive] [--type single\|group] [--label L] [--no-muted] [-a ACCOUNT]` | Chats by last activity (most recent first), with the last message when no filter is used |
@@ -136,6 +145,21 @@ summary. `tail --raw` prints the WebSocket events unchanged.
 beepcli tail --incoming --jq '"\(.chat.title): \(.text)"'
 beepcli follow "Family" -n 20
 ```
+
+### Login
+
+`beepcli auth login` uses the OAuth 2.0 server built into Beeper Desktop (authorization code with PKCE):
+
+1. beepcli registers itself as a public client and listens on `http://127.0.0.1:PORT/callback` (a random
+   free port unless `--port` is given).
+2. It opens the authorization page in the browser (`--no-browser` only prints the URL); the page asks
+   to continue in Beeper Desktop, where the request is approved or denied.
+3. The code sent back to the callback is exchanged for an access token, which is checked and stored in
+   the system keychain. The login gives up after 5 minutes.
+
+Beeper does not issue refresh tokens: when a token expires (if it does), run `beepcli auth login` again.
+Login and logout work in read-only mode, since they only manage the token. An environment token
+(`BEEPCLI_TOKEN`) still takes precedence over the one saved by `login`.
 
 ### Safety
 
@@ -212,7 +236,7 @@ beepcli index sync "Family" --full
 | --- | --- | --- | --- |
 | API URL | `--base-url` | `BEEPCLI_BASE_URL` | `base_url = "http://localhost:23373"` |
 | Read-only mode | `--read-only` | `BEEPCLI_READ_ONLY=1` | `read_only = true` |
-| Token | — | `BEEPCLI_TOKEN`, then `BEEPER_ACCESS_TOKEN` | system keychain (`beepcli auth set`) |
+| Token | — | `BEEPCLI_TOKEN`, then `BEEPER_ACCESS_TOKEN` | system keychain (`beepcli auth login` / `auth set`) |
 | Index directory | — | `BEEPCLI_DATA_DIR` | — (default `~/.local/share/beepcli`) |
 
 Precedence: flag > environment > config file > default. Environment tokens override the keychain,
@@ -231,7 +255,8 @@ cargo fmt
 
 Workspace layout:
 
-- `crates/beepcli-core`: async client for the Beeper Desktop API (reqwest + serde).
+- `crates/beepcli-core`: async client for the Beeper Desktop API (reqwest + serde), with `oauth.rs`
+  (PKCE, client registration, loopback callback).
 - `crates/beepcli`: the `beepcli` binary (clap): `commands/`, `output.rs` (json/template/jq),
   `format.rs` (times, tables), `resolve.rs` (chat titles and network names to IDs), `index.rs` (SQLite
   storage and FTS5 search of the local index), `tui/` (ratatui interface).

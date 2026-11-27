@@ -42,6 +42,8 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
     let output = Output::from_flags(cli.json, cli.template, cli.jq);
     let ctx = context::Context::load(cli.base_url.as_deref(), cli.read_only, output)?;
     match cli.command {
+        Command::Auth(AuthCommand::Login(args)) => commands::auth::login(&ctx, &args).await,
+        Command::Auth(AuthCommand::Logout) => commands::auth::logout(&ctx).await,
         Command::Auth(AuthCommand::Set { stdin, no_verify }) => commands::auth::set(&ctx, stdin, no_verify).await,
         Command::Auth(AuthCommand::Status) => commands::auth::status(&ctx).await,
         Command::Auth(AuthCommand::Clear) => commands::auth::clear(&ctx),

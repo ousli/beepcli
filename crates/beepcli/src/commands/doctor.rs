@@ -79,7 +79,7 @@ pub async fn run_checks(ctx: &Context) -> Vec<Check> {
             checks.push(Check::new(
                 "token",
                 Level::Fail,
-                "no token configured (run `beepcli auth set`)",
+                "no token configured (run `beepcli auth login`)",
             ));
             false
         }
@@ -113,7 +113,7 @@ pub async fn run_checks(ctx: &Context) -> Vec<Check> {
         }
         Err(e) => {
             let message = match e {
-                Error::Unauthorized { message } => format!("token rejected: {message} (run `beepcli auth set`)"),
+                Error::Unauthorized { message } => format!("token rejected: {message} (run `beepcli auth login`)"),
                 other => other.to_string(),
             };
             checks.push(Check::new("auth", Level::Fail, message));
