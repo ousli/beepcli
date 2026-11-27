@@ -1,0 +1,23 @@
+[package]
+name = "beepcli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Terminal client for Beeper Desktop: real-time messages, TUI, scripting"
+
+[dependencies]
+anyhow = "1.0.105"
+beepcli-core = { version = "0.1.0", path = "../beepcli-core" }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+rpassword = "7.5.5"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+wiremock = "0.6.5"
