@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::cli::MessagesSearchArgs;
 use crate::context::Context;
 use crate::format::{self, Table, truncate};
+use crate::media;
 use crate::resolve::{self, OnDuplicate};
 
 /// The API caps message search pages at 20.
@@ -24,6 +25,7 @@ pub async fn list(ctx: &Context, chat: &str, limit: usize, ids: bool) -> anyhow:
     sort_chronologically(&mut messages);
     let skip = messages.len().saturating_sub(limit);
     messages.drain(..skip);
+    media::resolve_links(client, &mut messages).await;
 
     if !ctx.output.is_human() {
         ctx.output.print(&messages)?;
@@ -35,7 +37,7 @@ pub async fn list(ctx: &Context, chat: &str, limit: usize, ids: bool) -> anyhow:
 
 pub async fn search(ctx: &Context, args: MessagesSearchArgs) -> anyhow::Result<i32> {
     if args.local {
-        return crate::commands::index::search_messages(ctx, &args);
+        return crate::commands::index::search_messages(ctx, &args).await;
     }
     let client = &ctx.client;
     let mut chat_ids = Vec::new();
@@ -80,6 +82,7 @@ pub async fn search(ctx: &Context, args: MessagesSearchArgs) -> anyhow::Result<i
         }
     }
     messages.truncate(args.limit);
+    media::resolve_links(client, &mut messages).await;
     print_search(ctx, &messages, &chats)?;
     Ok(0)
 }
@@ -143,7 +146,7 @@ pub fn search_table(messages: &[Message], chats: &HashMap<String, Chat>) -> Stri
             format::short_time_str(Some(&m.timestamp)),
             truncate(&chat, 32),
             truncate(format::sender_label(m), 20),
-            truncate(&format::message_summary(m), 70),
+            format::summary_with_links(m, 70),
         ]);
     }
     table.render()
@@ -208,18 +211,23 @@ pub fn indented(text: &str, width: usize) -> String {
     out
 }
 
+/// Text of a message, after `[image] LINK` for each file.
 pub fn message_body(m: &Message) -> String {
-    let mut body = match m.text.as_deref() {
-        Some(text) if m.is_deleted != Some(true) && !text.trim().is_empty() => {
-            let summary = format::message_summary(m);
-            match summary.find(']') {
-                Some(end) if summary.starts_with('[') && !m.attachments.is_empty() => {
-                    format!("{} {}", &summary[..=end], text.trim())
-                }
-                _ => text.trim().to_owned(),
-            }
-        }
-        _ => format::message_summary(m),
+    let deleted = m.is_deleted == Some(true);
+    let text = m.text.as_deref().map(str::trim).filter(|t| !deleted && !t.is_empty());
+    let mut body = if deleted || m.attachments.is_empty() {
+        text.map_or_else(|| format::message_summary(m), str::to_owned)
+    } else {
+        let mut parts: Vec<String> = m
+            .attachments
+            .iter()
+            .map(|a| match a.source() {
+                Some(link) => format!("{} {link}", format::attachment_label(a)),
+                None => format::attachment_label(a),
+            })
+            .collect();
+        parts.extend(text.map(str::to_owned));
+        parts.join(" ")
     };
     if m.edited_timestamp.is_some() && m.is_deleted != Some(true) {
         body.push_str(" (edited)");
@@ -284,7 +292,9 @@ mod tests {
                 "3",
                 "3",
                 "2026-01-03T10:05:00Z",
-                json!({"attachments": [{"type": "img"}], "text": "look\nhere"}),
+                json!({"attachments": [{"type": "img", "srcURL": "file:///m/a.jpg"},
+                                        {"type": "audio", "isVoiceNote": true, "id": "mxc://x/v"}],
+                        "text": "look\nhere"}),
             ),
         ];
         let out = render_conversation(&chat(), &ms, true);
@@ -295,7 +305,10 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("me: hi  [👍 2]"), "{out}");
-        assert!(out.contains("Bob: [image] look\n"), "{out}");
+        assert!(
+            out.contains("Bob: [image] file:///m/a.jpg [voice note] mxc://x/v look\n"),
+            "{out}"
+        );
     }
 
     #[test]

@@ -285,6 +285,10 @@ pub struct TuiArgs {
     #[arg(long)]
     pub no_mouse: bool,
 
+    /// Do not show image previews
+    #[arg(long)]
+    pub no_images: bool,
+
     /// Poll the HTTP API instead of using the WebSocket
     #[arg(long)]
     pub poll: bool,

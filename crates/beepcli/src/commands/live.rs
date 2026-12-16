@@ -67,6 +67,7 @@ pub async fn follow(ctx: &Context, args: FollowArgs) -> anyhow::Result<i32> {
     sort_chronologically(&mut history);
     history.drain(..history.len().saturating_sub(args.limit));
     feed.mark_seen(&history);
+    crate::media::resolve_links(client, &mut history).await;
 
     let mut transcript = Transcript::default();
     if ctx.output.is_human() {
@@ -161,7 +162,7 @@ impl View<'_> {
                 output.print_line(&event)?;
                 Ok(true)
             }
-            FeedItem::Message { change, message } => {
+            FeedItem::Message { change, mut message } => {
                 if (change == Change::Updated && !self.stream.all_events)
                     || (self.stream.incoming && message.is_from_me())
                 {
@@ -172,6 +173,7 @@ impl View<'_> {
                 if !self.wanted(chat.as_ref(), true) {
                     return Ok(false);
                 }
+                crate::media::resolve_links(&self.ctx.client, [&mut *message]).await;
                 if !output.is_human() {
                     output.print_line(&message_event(change_name(change), &message, chat.as_ref()))?;
                 } else if let Some((transcript, ids)) = &mut self.follow {

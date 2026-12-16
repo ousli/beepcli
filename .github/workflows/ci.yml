@@ -47,12 +47,12 @@ jobs:
       - run: cargo test --locked
 
   msrv:
-    name: Minimum Rust version (1.88)
+    name: Minimum Rust version (1.90)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.88
+      - uses: dtolnay/rust-toolchain@1.90
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --all-targets --locked

@@ -43,7 +43,9 @@ beepcli remind "Alice" tomorrow 18:30
 
 ## Features
 
-- **Interactive interface** (`beepcli tui`): live inbox and conversation, replies, edits, reactions, files
+- **Interactive interface** (`beepcli tui`): live inbox and conversation, replies, edits, reactions, files,
+  image previews and voice notes
+- **Real links to attachments**: images, voice notes and files show as `file://` links you can open
 - **Real time**: `tail` / `follow` print new messages as they arrive
 - **Read and search**: accounts, chats, messages, unread inbox, search across every network
 - **Write**: send (text, reply, file), edit, delete, react, mark read/unread, always with a confirmation
@@ -58,6 +60,8 @@ beepcli remind "Alice" tomorrow 18:30
   (it listens on `http://localhost:23373`).
 - macOS, Linux or Windows 10/11. On Windows, use [Windows Terminal](https://aka.ms/terminal) for the
   best results.
+- Optional: [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`, `apt install ffmpeg`) to play voice
+  notes in the interface and draw their waveform (mpv also plays them).
 
 ## Install
 
@@ -69,7 +73,7 @@ attached to each [GitHub release](https://github.com/ousli/beepcli/releases): ex
   `xattr -d com.apple.quarantine beepcli`.
 - Windows: SmartScreen may warn about an unknown publisher the first time: choose **More info → Run anyway**.
 
-**From source**, with Rust 1.88 or later (on Windows, the Visual Studio C++ Build Tools are needed too):
+**From source**, with Rust 1.90 or later (on Windows, the Visual Studio C++ Build Tools are needed too):
 
 ```sh
 cargo install --locked --git https://github.com/ousli/beepcli beepcli
@@ -136,7 +140,7 @@ Then check everything with `beepcli doctor`:
 | `beepcli archive [--older-than AGE] [--read] [--muted] [--low-priority] [--type single\|group] [--label L] [-a ACCOUNT] [--all] [-n 1000] [--dry-run] [-y]` | Archive in bulk the chats matching all the filters (`unarchive` takes the same options) |
 | `beepcli remind CHAT WHEN... [--cancel-on-reply]` / `beepcli remind CHAT --clear` | Set (or replace) a chat reminder, or remove it |
 | `beepcli reminders [-n 50] [-a ACCOUNT]` | Chats with a reminder, soonest first |
-| `beepcli tui [CHAT] [--inbox primary\|low-priority\|archive] [-a ACCOUNT] [--no-mark-read] [--no-mouse] [--poll]` | Full-screen interface: chat list, live conversation and composer (see below) |
+| `beepcli tui [CHAT] [--inbox primary\|low-priority\|archive] [-a ACCOUNT] [--no-mark-read] [--no-mouse] [--no-images] [--poll]` | Full-screen interface: chat list, live conversation and composer (see below) |
 | `beepcli index sync [CHAT]... [-a ACCOUNT] [--depth 100 \| --full] [-j 4]` | Fetch new chats and messages into the local index (see below) |
 | `beepcli index watch [CHAT]... [same options] [--poll] [--poll-interval 3]` | Sync, then keep the index up to date with live events until Ctrl-C |
 | `beepcli index status` / `beepcli index clear` | Show what the index contains, or delete it |
@@ -186,6 +190,24 @@ summary. `tail --raw` prints the WebSocket events unchanged.
 ```sh
 beepcli tail --incoming --jq '"\(.chat.title): \(.text)"'
 beepcli follow "Family" -n 20
+```
+
+### Attachments
+
+Every command that prints messages (`messages`, `search`, `tail`, `follow`, the chat previews of `chats`
+and `inbox` in JSON) replaces placeholders such as `[voice note]` with a real link: Beeper Desktop
+downloads the file and beepcli prints its local `file://` URL, for example
+`Alice: [voice note] file:///…/original.ogg`. In `--json`, `--template` and `--jq`, each attachment's
+`srcURL` holds that URL (the original `mxc://` link stays in `id`).
+
+- Downloads go through Beeper Desktop and also work in read-only mode. Files already downloaded are
+  answered at once.
+- Some files can no longer be downloaded (expired WhatsApp media, Instagram stories and reels): a note on
+  stderr says so and their link is left as is.
+
+```sh
+beepcli messages list "Alice" --jq '.[].attachments[]?.srcURL'
+beepcli tail --incoming --jq '.attachments[]? | select(.isVoiceNote) | .srcURL'
 ```
 
 ### How login works
@@ -247,6 +269,16 @@ below 80 columns), both updated live, with a composer at the bottom. Press `?` f
 - The open chat is marked as read while the terminal has the focus (`--no-mark-read` to disable it); with
   `--read-only` nothing is ever sent or marked.
 - The mouse scrolls and selects; `--no-mouse` leaves it to the terminal to select text.
+- Files: images (and video posters) are previewed in the conversation. `o` (or a click) opens the
+  selected message's file with the default app. `--no-images` turns previews off.
+- Voice notes show as a waveform with their length (`▶ ▂▅▇▆▃▂▅▇▅▃ 0:12`). `p` (or a click) plays
+  one, `p` again pauses and resumes it: `⏸` while it plays, and the waveform fills up in colour as it
+  goes. The waveform is computed with `ffmpeg`; without it, a flat line is shown.
+- Previews use the terminal's graphics protocol when it has one (Kitty, Ghostty, WezTerm, iTerm2, or
+  Sixel), and coloured half-blocks otherwise (Terminal.app).
+- Playing audio needs `ffplay` (from ffmpeg) or `mpv`; on macOS, `afplay` plays the formats it knows
+  (not the Opus voice notes of WhatsApp or Signal). `BEEPCLI_PLAYER` sets another command, which gets
+  the file path as its last argument.
 
 ### Local index
 
@@ -280,6 +312,7 @@ beepcli index sync "Family" --full
 | Read-only mode | `--read-only` | `BEEPCLI_READ_ONLY=1` | `read_only = true` |
 | Token | — | `BEEPCLI_TOKEN`, then `BEEPER_ACCESS_TOKEN` | system keychain (`beepcli auth login` / `auth set`) |
 | Index directory | — | `BEEPCLI_DATA_DIR` | — (default `~/.local/share/beepcli`) |
+| Audio player (TUI) | — | `BEEPCLI_PLAYER` (e.g. `mpv --no-video`) | — (default `ffplay`, `mpv`, `afplay`) |
 
 Precedence: flag > environment > config file > default. Environment tokens override the keychain,
 which is handy for scripts and CI.
@@ -298,6 +331,10 @@ cleared on reboot: log in again, or set `BEEPCLI_TOKEN`.
   since the binary changes).
 - **Linux: logged out after a reboot**: the kernel keyring is cleared on reboot; log in again or set
   `BEEPCLI_TOKEN`.
+- **Voice notes do not play, or show a flat line, in the interface**: install ffmpeg (`brew install ffmpeg`, `apt install
+  ffmpeg`) or mpv, or set `BEEPCLI_PLAYER`.
+- **Image previews look blocky**: the terminal has no graphics protocol; try Kitty, Ghostty, WezTerm or
+  iTerm2, or turn them off with `--no-images`.
 - **Odd characters in the interface**: use a recent terminal (Windows Terminal on Windows) with a font
   that has emoji.
 
@@ -315,13 +352,14 @@ Workspace layout:
   (PKCE, client registration, loopback callback).
 - `crates/beepcli`: the `beepcli` binary (clap): `commands/`, `output.rs` (json/template/jq),
   `format.rs` (times, tables), `resolve.rs` (chat titles and network names to IDs), `index.rs` (SQLite
-  storage and FTS5 search of the local index), `tui/` (ratatui interface).
+  storage and FTS5 search of the local index), `media.rs` (attachment links, downloads, audio
+  player), `tui/` (ratatui interface, `gallery.rs` for image previews).
 
 On macOS, each rebuild changes the binary signature, so the keychain may ask again for access
 to the `beepcli` item: choose "Always Allow".
 
 CI (`.github/workflows/ci.yml`) checks formatting, clippy and tests on Linux, macOS and Windows, and
-builds with Rust 1.88. To release a version:
+builds with Rust 1.90. To release a version:
 
 1. Set the version in the root `Cargo.toml` and add its section to `CHANGELOG.md`.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.

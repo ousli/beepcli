@@ -611,9 +611,26 @@ fn fingerprint(m: &Message) -> (u64, u64) {
         m.text.hash(h);
         m.edited_timestamp.hash(h);
         m.is_deleted.hash(h);
-        serde_json::to_string(&m.attachments).unwrap_or_default().hash(h);
+        // Where the files are changes when Beeper downloads them: not an edit.
+        let files: Vec<_> = m
+            .attachments
+            .iter()
+            .map(|a| {
+                let mut a = a.clone();
+                a.src_url = None;
+                a.poster_img = None;
+                a
+            })
+            .collect();
+        serde_json::to_string(&files).unwrap_or_default().hash(h);
     });
-    let rest = hash(&|h| serde_json::to_string(&m.reactions).unwrap_or_default().hash(h));
+    let rest = hash(&|h| {
+        serde_json::to_string(&m.reactions).unwrap_or_default().hash(h);
+        for a in &m.attachments {
+            a.src_url.hash(h);
+            a.poster_img.hash(h);
+        }
+    });
     (content, rest)
 }
 

@@ -198,7 +198,7 @@ pub fn clear(ctx: &Context) -> anyhow::Result<i32> {
 }
 
 /// `messages search --local`.
-pub fn search_messages(ctx: &Context, args: &MessagesSearchArgs) -> anyhow::Result<i32> {
+pub async fn search_messages(ctx: &Context, args: &MessagesSearchArgs) -> anyhow::Result<i32> {
     let index = Index::open_existing(&index_path()?, ctx.client.base_url())?;
     let chats = if args.chats.is_empty() {
         Vec::new()
@@ -228,13 +228,15 @@ pub fn search_messages(ctx: &Context, args: &MessagesSearchArgs) -> anyhow::Resu
         include_low_priority: args.low_priority,
         limit: args.limit,
     };
-    let (messages, chats) = index.search(&query)?;
+    let (mut messages, chats) = index.search(&query)?;
+    drop(index);
+    crate::media::resolve_links(&ctx.client, &mut messages).await;
     print_search(ctx, &messages, &chats)?;
     Ok(0)
 }
 
 /// `search --local`: chats whose title matches, and messages containing the words.
-pub fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
+pub async fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
     const LIMIT: usize = 20;
     let index = Index::open_existing(&index_path()?, ctx.client.base_url())?;
     let wanted = fold(query.trim());
@@ -244,7 +246,7 @@ pub fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
         .filter(|c| !wanted.is_empty() && fold(&c.title).contains(&wanted))
         .take(LIMIT)
         .collect();
-    let (messages, message_chats) = if index::fts_query(query).is_some() {
+    let (mut messages, message_chats) = if index::fts_query(query).is_some() {
         index.search(&Query {
             text: Some(query),
             include_low_priority: true,
@@ -254,6 +256,8 @@ pub fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
     } else {
         Default::default()
     };
+    drop(index);
+    crate::media::resolve_links(&ctx.client, &mut messages).await;
     if !ctx.output.is_human() {
         ctx.output
             .print(&json!({ "chats": chats, "messages": with_chats(&messages, &message_chats)? }))?;

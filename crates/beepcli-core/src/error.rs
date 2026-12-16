@@ -49,6 +49,9 @@ pub enum Error {
     #[error("upload failed: {0}")]
     Upload(String),
 
+    #[error("download failed: {0}")]
+    Download(String),
+
     #[error("authorization failed: {0}")]
     Authorization(String),
 

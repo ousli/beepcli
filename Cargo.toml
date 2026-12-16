@@ -3,10 +3,10 @@ resolver = "2"
 members = ["crates/beepcli-core", "crates/beepcli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ousli/beepcli"
 homepage = "https://github.com/ousli/beepcli"
 readme = "README.md"
-rust-version = "1.88"
+rust-version = "1.90"
