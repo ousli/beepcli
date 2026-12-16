@@ -8,8 +8,8 @@ use url::Url;
 
 use crate::error::{Error, ErrorBody, Result};
 use crate::models::{
-    Account, Chat, HasId, Info, Label, Message, MessageSearchPage, Page, SendMessage, SentMessage, TokenInfo,
-    UnifiedSearch, Upload,
+    Account, Chat, DownloadedAsset, HasId, Info, Label, Message, MessageSearchPage, Page, SendMessage, SentMessage,
+    TokenInfo, UnifiedSearch, Upload,
 };
 
 pub const DEFAULT_BASE_URL: &str = "http://localhost:23373";
@@ -492,6 +492,56 @@ impl Client {
         }
     }
 
+    /// `POST /v1/assets/download`: has Beeper Desktop download a file (`mxc://` or `localmxc://`
+    /// URL) and returns its local `file://` URL. Allowed in read-only mode: no chat changes.
+    pub async fn download_asset(&self, url: &str) -> Result<String> {
+        let req = self
+            .http
+            .post(self.url(&["v1", "assets", "download"])?)
+            .json(&json!({ "url": url }))
+            .timeout(Duration::from_secs(300));
+        let asset: DownloadedAsset = self.execute(req, true, "/v1/assets").await?;
+        match (asset.error, asset.src_url) {
+            // "Failed to download asset: Transfer failed for mxc://…: …: Media is no longer available…"
+            (Some(error), _) => Err(Error::Download(
+                error.rsplit(": ").next().unwrap_or_default().trim().to_owned(),
+            )),
+            (None, Some(src)) if !src.is_empty() => Ok(src),
+            (None, _) => Err(Error::Download("no file URL returned".into())),
+        }
+    }
+
+    /// `GET /v1/assets/serve`: the content of a file (`mxc://`, `localmxc://` or `file://` URL),
+    /// refused if larger than `max_bytes`.
+    pub async fn asset(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        let mut endpoint = self.url(&["v1", "assets", "serve"])?;
+        endpoint.query_pairs_mut().append_pair("url", url);
+        let token = self.token.as_deref().ok_or(Error::MissingToken)?;
+        let req = self
+            .http
+            .get(endpoint)
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(300));
+        let mut resp = req.send().await.map_err(|e| self.transport_error(e))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.bytes().await.map_err(|e| self.transport_error(e))?;
+            return Err(self.status_error(status, &body));
+        }
+        let too_large = || Error::Download(format!("file larger than {} MB", max_bytes / 1_000_000));
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large());
+        }
+        let mut data = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| self.transport_error(e))? {
+            if data.len() + chunk.len() > max_bytes {
+                return Err(too_large());
+            }
+            data.extend_from_slice(&chunk);
+        }
+        Ok(data)
+    }
+
     fn check_writable(&self, action: &str) -> Result<()> {
         if self.read_only {
             return Err(Error::ReadOnly {
@@ -563,11 +613,14 @@ impl Client {
                 source,
             });
         }
+        Err(self.status_error(status, &body))
+    }
 
-        let err: ErrorBody = serde_json::from_slice(&body).unwrap_or_default();
+    fn status_error(&self, status: StatusCode, body: &[u8]) -> Error {
+        let err: ErrorBody = serde_json::from_slice(body).unwrap_or_default();
         let (code, message) = err.into_parts();
         let message = message.unwrap_or_else(|| status.canonical_reason().unwrap_or("unknown error").to_owned());
-        Err(match status {
+        match status {
             StatusCode::UNAUTHORIZED => Error::Unauthorized { message },
             StatusCode::NOT_FOUND => Error::NotFound { message },
             _ => Error::Api {
@@ -575,7 +628,7 @@ impl Client {
                 code,
                 message,
             },
-        })
+        }
     }
 
     fn transport_error(&self, e: reqwest::Error) -> Error {

@@ -4,6 +4,20 @@ All notable changes to beepcli are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Attachments show as real links: commands that print messages (`messages`, `search`, `tail`,
+  `follow`, and chat previews in JSON) ask Beeper Desktop for the file and print its local `file://`
+  URL instead of a placeholder; in JSON, `srcURL` holds that URL.
+- Interface: image and video previews in the conversation, `o` or a click to open a file, `p` or a
+  click to play a voice note (with `ffplay`, `mpv`, `afplay` or `BEEPCLI_PLAYER`), `--no-images`.
+
+### Changed
+
+- The minimum Rust version is now 1.90 (needed by the image preview libraries).
+
 ## 0.1.0
 
 First release.

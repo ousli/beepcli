@@ -1,6 +1,6 @@
 //! Human-readable formatting: times, widths, tables and message summaries.
 
-use beepcli_core::models::Message;
+use beepcli_core::models::{Attachment, Message};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -174,26 +174,7 @@ pub fn message_summary(m: &Message) -> String {
         return "[deleted]".to_owned();
     }
     let text = m.text.as_deref().map(one_line).unwrap_or_default();
-    let attachment = m.attachments.first().map(|a| {
-        let kind = if a.is_sticker == Some(true) {
-            "sticker"
-        } else if a.is_gif == Some(true) {
-            "gif"
-        } else if a.is_voice_note == Some(true) {
-            "voice note"
-        } else {
-            match a.kind.as_str() {
-                "img" => "image",
-                "video" => "video",
-                "audio" => "audio",
-                _ => "file",
-            }
-        };
-        match &a.file_name {
-            Some(name) if kind == "file" => format!("[file: {name}]"),
-            _ => format!("[{kind}]"),
-        }
-    });
+    let attachment = m.attachments.first().map(attachment_label);
     match (attachment, text.is_empty()) {
         (Some(a), true) => a,
         (Some(a), false) => format!("{a} {text}"),
@@ -202,6 +183,39 @@ pub fn message_summary(m: &Message) -> String {
             Some(k) if k != "TEXT" => format!("[{}]", k.to_lowercase()),
             _ => "[message]".to_owned(),
         },
+    }
+}
+
+/// `[image]`, `[voice note]`, `[file: report.pdf]`…
+pub fn attachment_label(a: &Attachment) -> String {
+    let kind = if a.is_sticker == Some(true) {
+        "sticker"
+    } else if a.is_gif == Some(true) {
+        "gif"
+    } else if a.is_voice_note == Some(true) {
+        "voice note"
+    } else {
+        match a.kind.as_str() {
+            "img" => "image",
+            "video" => "video",
+            "audio" => "audio",
+            _ => "file",
+        }
+    };
+    match &a.file_name {
+        Some(name) if kind == "file" => format!("[file: {name}]"),
+        _ => format!("[{kind}]"),
+    }
+}
+
+/// [`message_summary`] cut to `width` columns, followed by the links to the files.
+pub fn summary_with_links(m: &Message, width: usize) -> String {
+    let summary = truncate(&message_summary(m), width);
+    let links: Vec<&str> = m.attachments.iter().filter_map(Attachment::source).collect();
+    if m.is_deleted == Some(true) || links.is_empty() {
+        summary
+    } else {
+        format!("{summary} {}", links.join(" "))
     }
 }
 

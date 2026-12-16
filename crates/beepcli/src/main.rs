@@ -4,6 +4,7 @@ mod config;
 mod context;
 mod format;
 mod index;
+mod media;
 mod output;
 mod resolve;
 mod token;
@@ -82,7 +83,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Command::Messages(MessagesCommand::Search(args)) => commands::messages::search(&ctx, args).await,
         Command::Inbox(args) => commands::search::inbox(&ctx, args).await,
-        Command::Search { query, local: true } => commands::index::unified(&ctx, &query),
+        Command::Search { query, local: true } => commands::index::unified(&ctx, &query).await,
         Command::Search { query, local: false } => commands::search::unified(&ctx, &query).await,
         Command::Labels => commands::search::labels(&ctx).await,
         Command::Tail(args) => commands::live::tail(&ctx, args).await,

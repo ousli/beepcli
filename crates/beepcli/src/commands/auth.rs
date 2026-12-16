@@ -17,7 +17,7 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 pub async fn login(ctx: &Context, args: &LoginArgs) -> anyhow::Result<i32> {
     let open_browser = !args.no_browser;
     login_with(ctx, args, |url| {
-        if open_browser && launch_browser(url.as_str()).is_ok() {
+        if open_browser && crate::media::open(url.as_str()).is_ok() {
             eprintln!("Opening the browser to authorize beepcli. If it does not open, visit:");
         } else {
             eprintln!("Open this URL in a browser on this computer to authorize beepcli:");
@@ -118,27 +118,6 @@ async fn authorize(
         )
         .await
         .context("cannot exchange the authorization code for a token")
-}
-
-/// Opens `url` in the default browser, without waiting for it.
-fn launch_browser(url: &str) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
-    #[cfg(target_os = "macos")]
-    let mut cmd = Command::new("open");
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut cmd = Command::new("rundll32");
-        cmd.arg("url.dll,FileProtocolHandler");
-        cmd
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let mut cmd = Command::new("xdg-open");
-    cmd.arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
 }
 
 pub async fn logout(ctx: &Context) -> anyhow::Result<i32> {

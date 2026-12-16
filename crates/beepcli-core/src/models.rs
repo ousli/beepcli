@@ -347,10 +347,28 @@ pub struct Attachment {
     /// `img`, `video`, `audio` or `unknown`.
     #[serde(rename = "type")]
     pub kind: String,
+    /// Usually the `mxc://` URL of the file, for [`crate::Client::download_asset`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Where to fetch the file: a `file://` URL once Beeper Desktop has it locally, otherwise an
+    /// `mxc://` or `localmxc://` URL (or a public URL).
+    #[serde(rename = "srcURL", default, skip_serializing_if = "Option::is_none")]
+    pub src_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<f64>,
+    /// Seconds, for audio and video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    /// Pixel dimensions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<MediaSize>,
+    /// Poster frame of a video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster_img: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_sticker: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -359,6 +377,36 @@ pub struct Attachment {
     pub is_voice_note: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl Attachment {
+    /// URL to give Beeper Desktop to download or serve the file: `srcURL`, else `id`.
+    pub fn source(&self) -> Option<&str> {
+        self.src_url.as_deref().or(self.id.as_deref()).filter(|u| !u.is_empty())
+    }
+
+    pub fn is_image(&self) -> bool {
+        self.kind == "img" || self.is_sticker == Some(true) || self.is_gif == Some(true)
+    }
+
+    pub fn is_audio(&self) -> bool {
+        self.kind == "audio" || self.is_voice_note == Some(true)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct MediaSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Response of `POST /v1/assets/download`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DownloadedAsset {
+    #[serde(rename = "srcURL", default)]
+    pub src_url: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

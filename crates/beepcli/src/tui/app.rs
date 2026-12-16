@@ -2,18 +2,23 @@
 //! come out, and [`super::ui`] draws the state.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beepcli_core::live::{Change, FeedItem, Status};
-use beepcli_core::models::{Account, Chat, Message, Page};
+use beepcli_core::models::{Account, Attachment, Chat, Message, Page};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use image::DynamicImage;
 use ratatui::layout::{Position, Rect};
+use ratatui_image::picker::Picker;
 
 use super::editor::Editor;
+use super::gallery::Gallery;
 use crate::cli::Inbox;
 use crate::commands::chats::sort_recent;
 use crate::commands::messages::sort_chronologically;
 use crate::format;
+use crate::media::MediaFile;
 use crate::resolve::fold;
 
 /// Reactions picked with the keys 1 to 6.
@@ -63,6 +68,24 @@ pub enum Event {
         done: String,
         result: Result<(), String>,
     },
+    /// An image to preview, or `None` if it cannot be shown.
+    PreviewLoaded {
+        url: String,
+        image: Option<Arc<DynamicImage>>,
+    },
+    /// A file opened with the default application, or why it could not be.
+    Opened(Result<(), String>),
+    Playback {
+        id: u64,
+        state: Playback,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Playback {
+    Started,
+    Ended,
+    Failed(String),
 }
 
 /// Work for the runtime: API calls whose result comes back as an [`Event`].
@@ -113,6 +136,18 @@ pub enum Task {
         chat_id: String,
         archived: bool,
     },
+    LoadPreview {
+        url: String,
+    },
+    Open {
+        file: MediaFile,
+    },
+    /// Plays an audio file, stopping the one playing.
+    Play {
+        id: u64,
+        file: MediaFile,
+    },
+    StopPlayback,
 }
 
 impl Task {
@@ -314,6 +349,16 @@ pub struct Areas {
     pub compose: Rect,
 }
 
+/// The audio file being played.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Playing {
+    pub id: u64,
+    pub message_id: String,
+    pub index: usize,
+    /// `None` until the player starts (the file may have to be downloaded first).
+    pub started: Option<Instant>,
+}
+
 pub struct Options {
     pub read_only: bool,
     pub auto_read: bool,
@@ -322,6 +367,8 @@ pub struct Options {
     /// Only these accounts (all when empty).
     pub account_ids: Vec<String>,
     pub polling: bool,
+    /// How to draw image previews; `None` turns them off.
+    pub picker: Option<Picker>,
 }
 
 pub struct App {
@@ -363,6 +410,9 @@ pub struct App {
     /// Chats marked unread by hand: not marked read again while they stay open.
     kept_unread: HashSet<String>,
     next_local_id: u64,
+    pub gallery: Gallery,
+    pub playing: Option<Playing>,
+    next_play_id: u64,
     pub quit: bool,
 }
 
@@ -407,6 +457,9 @@ impl App {
             auto_read_at: HashMap::new(),
             kept_unread: HashSet::new(),
             next_local_id: 1,
+            gallery: Gallery::new(opts.picker),
+            playing: None,
+            next_play_id: 1,
             quit: false,
         }
     }
@@ -468,12 +521,29 @@ impl App {
                 }
                 self.fetch_chat(&chat_id)
             }
+            Event::PreviewLoaded { url, image } => {
+                self.gallery.loaded(url, image);
+                Vec::new()
+            }
+            Event::Opened(result) => {
+                match result {
+                    Ok(()) => self.toast = None,
+                    Err(e) => self.error(format!("Cannot open the file: {e}")),
+                }
+                Vec::new()
+            }
+            Event::Playback { id, state } => {
+                self.on_playback(id, state);
+                Vec::new()
+            }
         }
     }
 
     /// Loads more chats or older messages when the last draw showed they are needed.
     pub fn after_draw(&mut self) -> Vec<Task> {
-        let mut tasks = Vec::new();
+        let mut tasks: Vec<Task> = (self.gallery.take_wanted().into_iter())
+            .map(|url| Task::LoadPreview { url })
+            .collect();
         if !self.loading_chats
             && self.search.is_none()
             && self.next_page.is_some()
@@ -1221,9 +1291,81 @@ impl App {
             KeyCode::Char('e') => self.start_edit(),
             KeyCode::Char('d') | KeyCode::Delete => self.confirm_delete(),
             KeyCode::Char('+' | '=') => self.start_reaction(),
+            KeyCode::Char('o') => return self.open_file(None),
+            KeyCode::Char('p') => return self.play(None),
             _ => {}
         }
         Vec::new()
+    }
+
+    // ── Files ──
+
+    /// Attachment `index` of the selected message, or its first one.
+    fn selected_attachment(&mut self, index: Option<usize>, audio: bool) -> Option<(String, usize, Attachment)> {
+        let (_, m) = self.selected_message()?;
+        let found = match index {
+            Some(i) => m.attachments.get(i).map(|a| (i, a)),
+            None => m
+                .attachments
+                .iter()
+                .enumerate()
+                .find(|(_, a)| !audio || a.is_audio())
+                .or_else(|| m.attachments.iter().enumerate().next()),
+        };
+        match found {
+            Some((i, a)) if m.is_deleted != Some(true) => Some((m.id.clone(), i, a.clone())),
+            _ => {
+                self.error("No file in this message");
+                None
+            }
+        }
+    }
+
+    fn open_file(&mut self, index: Option<usize>) -> Vec<Task> {
+        let Some((_, _, a)) = self.selected_attachment(index, false) else {
+            return Vec::new();
+        };
+        self.info(format!("Opening {}…", format::attachment_label(&a)));
+        vec![Task::Open { file: (&a).into() }]
+    }
+
+    /// Plays or stops an audio file; other files are opened.
+    fn play(&mut self, index: Option<usize>) -> Vec<Task> {
+        let Some((message_id, index, a)) = self.selected_attachment(index, true) else {
+            return Vec::new();
+        };
+        if !a.is_audio() {
+            return self.open_file(Some(index));
+        }
+        if let Some(playing) = self.playing.take()
+            && playing.message_id == message_id
+            && playing.index == index
+        {
+            return vec![Task::StopPlayback];
+        }
+        let id = self.next_play_id;
+        self.next_play_id += 1;
+        self.playing = Some(Playing {
+            id,
+            message_id,
+            index,
+            started: None,
+        });
+        vec![Task::Play { id, file: (&a).into() }]
+    }
+
+    fn on_playback(&mut self, id: u64, state: Playback) {
+        let Some(playing) = self.playing.as_mut().filter(|p| p.id == id) else {
+            return;
+        };
+        match state {
+            Playback::Started => playing.started = Some(Instant::now()),
+            Playback::Ended => self.playing = None,
+            Playback::Failed(e) => {
+                self.playing = None;
+                self.error(e);
+            }
+        }
     }
 
     fn selected_message(&self) -> Option<(String, Message)> {
@@ -1429,7 +1571,16 @@ impl App {
                     return self.open_selected();
                 }
             }
-            MouseEventKind::Down(MouseButton::Left) if in_messages && self.modal.is_none() => self.focus_messages(),
+            MouseEventKind::Down(MouseButton::Left) if in_messages && self.modal.is_none() => {
+                let link = self.gallery.links.iter().find(|l| l.area.contains(pos)).cloned();
+                self.focus_messages();
+                if let Some(link) = link
+                    && let Some(conv) = self.open.as_ref().and_then(|id| self.conversations.get_mut(id))
+                {
+                    conv.selected = Some(link.message_id);
+                    return self.play(Some(link.index));
+                }
+            }
             MouseEventKind::Down(MouseButton::Left) if self.areas.compose.contains(pos) && self.modal.is_none() => {
                 self.focus_compose()
             }
@@ -1533,6 +1684,7 @@ mod tests {
             accounts,
             account_ids: Vec::new(),
             polling: false,
+            picker: Some(Picker::halfblocks()),
         })
     }
 
@@ -1900,5 +2052,128 @@ mod tests {
         let narrow = screen(&mut app, 50, 20);
         assert!(narrow.contains("hello from Alice"), "conversation alone:\n{narrow}");
         assert!(!narrow.contains("Bob"), "list hidden:\n{narrow}");
+    }
+    /// Chat `a` open with a photo and a voice note from Alice, the voice note selected.
+    fn with_files() -> App {
+        let mut app = loaded();
+        app.update(key(KeyCode::Enter));
+        let mut photo = message("m1", "a", 1, false, "look");
+        photo.attachments = vec![
+            serde_json::from_value(json!({"type": "img", "srcURL": "mxc://x/photo",
+                "size": {"width": 200, "height": 100}}))
+            .unwrap(),
+        ];
+        let mut voice = message("m2", "a", 2, false, "");
+        voice.attachments = vec![
+            serde_json::from_value(json!({"type": "audio", "isVoiceNote": true, "id": "mxc://x/voice",
+                "duration": 12.4}))
+            .unwrap(),
+        ];
+        app.update(Event::MessagesLoaded {
+            chat_id: "a".into(),
+            older: false,
+            result: Ok(Page {
+                items: vec![photo, voice, message("m3", "a", 3, true, "nice")],
+                has_more: false,
+                oldest_cursor: None,
+                newest_cursor: None,
+            }),
+        });
+        app.focus_messages();
+        app.update(key(KeyCode::Up));
+        app
+    }
+
+    #[test]
+    fn voice_notes_play_and_stop_and_files_open() {
+        let mut app = with_files();
+        let voice = MediaFile {
+            src_url: None,
+            id: Some("mxc://x/voice".into()),
+            file_name: None,
+        };
+        assert_eq!(
+            app.update(key(KeyCode::Char('p'))),
+            vec![Task::Play {
+                id: 1,
+                file: voice.clone()
+            }]
+        );
+        app.update(Event::Playback {
+            id: 1,
+            state: Playback::Started,
+        });
+        assert!(app.playing.as_ref().is_some_and(|p| p.started.is_some()));
+        assert_eq!(app.update(key(KeyCode::Char('p'))), vec![Task::StopPlayback]);
+        assert_eq!(app.playing, None);
+
+        // A playback replaced by another one reports nothing.
+        app.update(key(KeyCode::Char('p')));
+        app.update(Event::Playback {
+            id: 1,
+            state: Playback::Failed("stale".into()),
+        });
+        assert_eq!(app.playing.as_ref().map(|p| p.id), Some(2));
+        app.update(Event::Playback {
+            id: 2,
+            state: Playback::Ended,
+        });
+        assert_eq!(app.playing, None);
+
+        // `o` opens; `p` on a photo opens it too.
+        app.update(key(KeyCode::Up));
+        let photo = |tasks: Vec<Task>| matches!(&tasks[..], [Task::Open { file }] if file.src_url.as_deref() == Some("mxc://x/photo"));
+        assert!(photo(app.update(key(KeyCode::Char('o')))));
+        assert!(photo(app.update(key(KeyCode::Char('p')))));
+        app.update(key(KeyCode::End));
+        assert!(app.update(key(KeyCode::Char('o'))).is_empty());
+        assert!(
+            app.toast.as_ref().is_some_and(|t| t.error),
+            "no file in my text message"
+        );
+    }
+
+    #[test]
+    fn previews_load_once_visible_and_files_can_be_clicked() {
+        let mut app = with_files();
+        let first = screen(&mut app, 100, 30);
+        assert!(first.contains("[voice note] 0:12"), "{first}");
+        assert_eq!(
+            app.after_draw(),
+            vec![Task::LoadPreview {
+                url: "mxc://x/photo".into()
+            }]
+        );
+        assert!(app.after_draw().is_empty(), "loaded only once");
+
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(200, 100, image::Rgb([255, 0, 0])));
+        app.update(Event::PreviewLoaded {
+            url: "mxc://x/photo".into(),
+            image: Some(Arc::new(image)),
+        });
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| super::super::ui::draw(f, &mut app)).unwrap();
+        let red = ratatui::style::Color::Rgb(255, 0, 0);
+        let cells = terminal.backend().buffer().content.iter();
+        assert_eq!(
+            cells.filter(|c| c.fg == red || c.bg == red).count(),
+            20 * 5,
+            "half-block preview"
+        );
+
+        let voice = app.gallery.links.iter().find(|l| l.message_id == "m2").unwrap().area;
+        let click = |area: Rect| {
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: area.x,
+                row: area.y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        assert!(matches!(&app.update(click(voice))[..], [Task::Play { .. }]));
+        let photo = app.gallery.links.iter().find(|l| l.message_id == "m1").unwrap().area;
+        assert!(photo.height > 1, "the whole preview is clickable");
+        assert!(matches!(&app.update(click(photo))[..], [Task::Open { .. }]));
+        assert_eq!(app.open_conversation().unwrap().selected.as_deref(), Some("m1"));
     }
 }

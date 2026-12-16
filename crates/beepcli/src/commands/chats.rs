@@ -49,7 +49,7 @@ pub async fn list(ctx: &Context, args: ChatsListArgs) -> anyhow::Result<i32> {
     };
     sort_recent(&mut chats);
     chats.truncate(args.limit);
-    print_chats(ctx, &chats, "No chats.")
+    print_chats(ctx, &mut chats, "No chats.").await
 }
 
 pub async fn search(
@@ -73,12 +73,13 @@ pub async fn search(
     })
     .await?;
     chats.truncate(limit);
-    print_chats(ctx, &chats, "No matching chats.")
+    print_chats(ctx, &mut chats, "No matching chats.").await
 }
 
 pub async fn show(ctx: &Context, chat: &str) -> anyhow::Result<i32> {
-    let chat = resolve::chat(&ctx.client, chat, OnDuplicate::MostRecent).await?;
+    let mut chat = resolve::chat(&ctx.client, chat, OnDuplicate::MostRecent).await?;
     if !ctx.output.is_human() {
+        crate::media::resolve_previews(&ctx.client, std::slice::from_mut(&mut chat)).await;
         ctx.output.print(&chat)?;
         return Ok(0);
     }
@@ -110,8 +111,9 @@ pub(crate) fn label_id(labels: &[Label], input: &str) -> anyhow::Result<String> 
 }
 
 /// Prints chats as JSON/template/jq, or as a table.
-pub fn print_chats(ctx: &Context, chats: &[Chat], empty: &str) -> anyhow::Result<i32> {
+pub async fn print_chats(ctx: &Context, chats: &mut [Chat], empty: &str) -> anyhow::Result<i32> {
     if !ctx.output.is_human() {
+        crate::media::resolve_previews(&ctx.client, chats).await;
         ctx.output.print(&chats)?;
     } else if chats.is_empty() {
         println!("{empty}");

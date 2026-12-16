@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use beepcli_core::models::{Chat, Message};
+use beepcli_core::models::{Attachment, Chat, Message};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -11,7 +11,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::app::{App, Compose, Conversation, Focus, Modal, PendingState, QUICK_REACTIONS, Source};
+use super::app::{App, Compose, Conversation, Focus, Modal, PendingState, Playing, QUICK_REACTIONS, Source};
+use super::gallery::{Gallery, Link};
 use crate::format::{self, one_line, truncate};
 
 const ACCENT: Color = Color::Cyan;
@@ -50,6 +51,7 @@ fn frame(focused: bool) -> Block<'static> {
 pub fn draw(f: &mut Frame, app: &mut App) {
     let [main, status] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
     app.areas = Default::default();
+    app.gallery.links.clear();
     if main.width >= WIDE {
         let list_width = (main.width * 3 / 10).clamp(30, 46);
         let [left, right] = Layout::horizontal([Constraint::Length(list_width), Constraint::Min(20)]).areas(main);
@@ -270,18 +272,32 @@ fn draw_messages(f: &mut Frame, app: &mut App, chat_id: &str, area: Rect) {
         let when = format::parse_time(&m.timestamp)
             .map(|t| t.format("%a %-d %b %Y %H:%M").to_string())
             .unwrap_or_default();
-        let actions = if m.is_from_me() {
-            "r reply · e edit · d delete · + react"
+        let mut actions = if m.is_from_me() {
+            "r reply · e edit · d delete · + react".to_owned()
         } else {
-            "r reply · + react"
+            "r reply · + react".to_owned()
         };
+        if m.is_deleted != Some(true) && !m.attachments.is_empty() {
+            actions += if m.attachments.iter().any(Attachment::is_audio) {
+                " · p play · o open"
+            } else {
+                " · o open"
+            };
+        }
         block = block.title_bottom(Line::styled(format!(" {when} · {actions} "), dim()).right_aligned());
     }
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let me = app.my_id(&chat.account_id).map(str::to_owned);
-    let (lines, selected) = conversation_lines(conv, me.as_deref(), usize::from(inner.width), focused);
+    let Drawn { lines, selected, files } = conversation_lines(
+        conv,
+        me.as_deref(),
+        usize::from(inner.width),
+        focused,
+        &app.gallery,
+        app.playing.as_ref(),
+    );
     let height = usize::from(inner.height);
     let total = lines.len();
     let conv = app.conversations.get_mut(chat_id).expect("checked above");
@@ -307,17 +323,65 @@ fn draw_messages(f: &mut Frame, app: &mut App, chat_id: &str, area: Rect) {
     let top = inner.y + inner.height.saturating_sub(shown.len() as u16);
     let target = Rect::new(inner.x, top, inner.width, shown.len() as u16);
     f.render_widget(Paragraph::new(shown), target);
+
+    let visible = target.height as isize;
+    for file in files {
+        let start = file.line as isize - offset as isize;
+        let end = start + file.rows as isize;
+        if end <= 0 || start >= visible {
+            continue;
+        }
+        let (from, to) = (start.max(0) as u16, end.min(visible) as u16);
+        app.gallery.links.push(Link {
+            area: Rect::new(inner.x + 3, top + from, file.cols, to - from).intersection(target),
+            message_id: file.message_id,
+            index: file.index,
+        });
+        let Some(url) = file.preview else {
+            continue;
+        };
+        if !app.gallery.is_ready(&url) {
+            app.gallery.want(&url);
+        } else if start >= 0
+            && end <= visible
+            && let Some(protocol) = app.gallery.protocol(&url, file.cols, file.rows as u16)
+        {
+            let area = Rect::new(inner.x + 3, top + from, file.cols, file.rows as u16);
+            f.render_widget(ratatui_image::Image::new(protocol), area.intersection(target));
+        }
+    }
 }
 
-/// Lines of the conversation for `width` columns, and the line range of the selected message.
+/// [`conversation_lines`]: the lines, the line range of the selected message, and the files.
+struct Drawn {
+    lines: Vec<Line<'static>>,
+    selected: Option<(usize, usize)>,
+    files: Vec<FileArea>,
+}
+
+/// Where a file is drawn, in conversation lines.
+struct FileArea {
+    line: usize,
+    rows: usize,
+    cols: u16,
+    message_id: String,
+    index: usize,
+    /// URL of the image drawn over these lines.
+    preview: Option<String>,
+}
+
+/// Lines of the conversation for `width` columns.
 fn conversation_lines(
     conv: &Conversation,
     me: Option<&str>,
     width: usize,
     focused: bool,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
+    gallery: &Gallery,
+    playing: Option<&Playing>,
+) -> Drawn {
     let mut lines = Vec::new();
     let mut selected = None;
+    let mut files = Vec::new();
     if conv.loading && conv.messages.is_empty() {
         lines.push(Line::styled("Loading…", dim()).centered());
     } else if let (Some(e), true) = (&conv.error, conv.messages.is_empty()) {
@@ -401,14 +465,56 @@ fn conversation_lines(
         } else {
             Style::new()
         };
-        let wrapped = wrap(&body, body_width);
-        let last = wrapped.len() - 1;
+        let wrapped = if body.is_empty() {
+            Vec::new()
+        } else {
+            wrap(&body, body_width)
+        };
+        let last = wrapped.len().saturating_sub(1);
         for (i, row) in wrapped.into_iter().enumerate() {
             let mut spans = vec![gutter.clone(), Span::raw("  "), Span::styled(row, body_style)];
             if i == last && m.edited_timestamp.is_some() && !deleted {
                 spans.push(Span::styled(" (edited)", dim()));
             }
             lines.push(Line::from(spans));
+        }
+        for (index, a) in m.attachments.iter().enumerate().filter(|_| !deleted) {
+            let playing = playing.filter(|p| p.message_id == m.id && p.index == index);
+            let label = truncate(&file_label(a, playing), body_width);
+            let mut file = FileArea {
+                line: lines.len(),
+                rows: 1,
+                cols: label.width() as u16,
+                message_id: m.id.clone(),
+                index,
+                preview: None,
+            };
+            if let Some((url, cols, rows)) = gallery.size_for(a, body_width as u16) {
+                // The label shows until the image is drawn over it.
+                lines.push(Line::from(vec![
+                    gutter.clone(),
+                    Span::raw("  "),
+                    Span::styled(label, dim()),
+                ]));
+                for _ in 1..rows {
+                    lines.push(Line::from(gutter.clone()));
+                }
+                file.rows = usize::from(rows);
+                file.cols = cols.max(file.cols);
+                file.preview = Some(url);
+            } else {
+                let style = if playing.is_some() {
+                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(ACCENT).add_modifier(Modifier::UNDERLINED)
+                };
+                lines.push(Line::from(vec![
+                    gutter.clone(),
+                    Span::raw("  "),
+                    Span::styled(label, style),
+                ]));
+            }
+            files.push(file);
         }
         if let Some(reactions) = reactions_text(m, me) {
             lines.push(Line::from(vec![
@@ -450,7 +556,37 @@ fn conversation_lines(
             ));
         }
     }
-    (lines, selected)
+    Drawn { lines, selected, files }
+}
+
+/// `[voice note] 0:12`, or `[voice note] ▶ 0:03 / 0:12` while it plays.
+fn file_label(a: &Attachment, playing: Option<&Playing>) -> String {
+    let mut label = format::attachment_label(a);
+    if matches!(a.kind.as_str(), "video" | "audio")
+        && a.is_voice_note != Some(true)
+        && let Some(name) = a.file_name.as_deref()
+    {
+        label = format!("{label} {}", one_line(name));
+    }
+    let total = a.duration.filter(|d| *d > 0.0).map(clock);
+    match (playing, total) {
+        (Some(Playing { started: None, .. }), _) => label + " ⋯",
+        (Some(Playing { started: Some(at), .. }), total) => {
+            let elapsed = clock(at.elapsed().as_secs_f64());
+            match total {
+                Some(total) => format!("{label} ▶ {elapsed} / {total}"),
+                None => format!("{label} ▶ {elapsed}"),
+            }
+        }
+        (None, Some(total)) => format!("{label} {total}"),
+        (None, None) => label,
+    }
+}
+
+/// `1:05`
+fn clock(seconds: f64) -> String {
+    let s = seconds.round() as u64;
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
 fn sender_name(m: &Message) -> String {
@@ -470,18 +606,13 @@ fn sender_style(m: &Message) -> Style {
     bold().fg(PALETTE[hasher.finish() as usize % PALETTE.len()])
 }
 
-/// Text of a message, with a placeholder for media (`[image] caption`).
+/// Text of a message, or a placeholder for events; files are drawn under it.
 fn body_text(m: &Message) -> String {
     let text = m.text.as_deref().map(str::trim).unwrap_or_default();
-    let summary = format::message_summary(m);
-    if text.is_empty() {
-        return summary;
-    }
-    match summary.find(']') {
-        Some(end) if summary.starts_with('[') && !m.attachments.is_empty() => {
-            format!("{} {text}", &summary[..=end])
-        }
-        _ => text.to_owned(),
+    if text.is_empty() && m.attachments.is_empty() {
+        format::message_summary(m)
+    } else {
+        text.to_owned()
     }
 }
 
@@ -639,7 +770,7 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
     let hints = match app.focus {
         _ if app.search.is_some() && app.focus == Focus::Chats => "↵ search all chats · Esc cancel ",
         Focus::Chats => "↵ open · / search · u unread · f inbox · m read · a archive · ? help · q quit ",
-        Focus::Messages => "r reply · e edit · d delete · + react · Esc back · ? help ",
+        Focus::Messages => "r reply · e edit · d delete · + react · o open · p play · Esc back · ? help ",
         Focus::Compose => "↵ send · Alt+↵ new line · ↑ messages · Esc back ",
     };
     let left = Line::from(left);
@@ -683,6 +814,8 @@ const HELP: &[(&str, &str)] = &[
     ("r", "Reply"),
     ("+", "React (1–6 quick reactions, or type one)"),
     ("e / d", "Edit / delete my message"),
+    ("o / click", "Open the file in its app"),
+    ("p / click", "Play / stop a voice note"),
     ("Esc", "Back to the chat list"),
     ("", "Composer"),
     ("↵", "Send"),

@@ -4,6 +4,7 @@ use crate::cli::InboxArgs;
 use crate::commands::chats::{chats_table, page_size, print_chats, sort_recent};
 use crate::context::Context;
 use crate::format::{self, Table, truncate};
+use crate::media;
 use crate::resolve;
 
 pub async fn inbox(ctx: &Context, args: InboxArgs) -> anyhow::Result<i32> {
@@ -28,12 +29,16 @@ pub async fn inbox(ctx: &Context, args: InboxArgs) -> anyhow::Result<i32> {
     .await?;
     sort_recent(&mut chats);
     chats.truncate(args.limit);
-    print_chats(ctx, &chats, "No unread chats.")
+    print_chats(ctx, &mut chats, "No unread chats.").await
 }
 
 pub async fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
-    let found = ctx.client.search(query).await?;
+    let mut found = ctx.client.search(query).await?;
+    media::resolve_links(&ctx.client, &mut found.results.messages.page.items).await;
     if !ctx.output.is_human() {
+        let r = &mut found.results;
+        media::resolve_previews(&ctx.client, &mut r.chats).await;
+        media::resolve_previews(&ctx.client, &mut r.in_groups).await;
         ctx.output.print(&found)?;
         return Ok(0);
     }
@@ -60,7 +65,7 @@ pub async fn unified(ctx: &Context, query: &str) -> anyhow::Result<i32> {
                 format::short_time_str(Some(&m.timestamp)),
                 truncate(&format::one_line(chat), 32),
                 truncate(format::sender_label(m), 20),
-                truncate(&format::message_summary(m), 70),
+                format::summary_with_links(m, 70),
             ]);
         }
         println!("Messages\n{}", table.render().trim_end());
