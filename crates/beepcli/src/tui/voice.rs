@@ -33,8 +33,8 @@ pub fn decode(path: &Path) -> Option<Waveform> {
     if !output.status.success() {
         return None;
     }
-    let samples: Vec<i16> = (output.stdout.chunks_exact(2))
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+    let samples: Vec<i16> = (output.stdout.as_chunks::<2>().0.iter())
+        .map(|&b| i16::from_le_bytes(b))
         .collect();
     from_samples(&samples, RATE)
 }
