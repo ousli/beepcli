@@ -60,6 +60,8 @@ beepcli remind "Alice" tomorrow 18:30
   (it listens on `http://localhost:23373`).
 - macOS, Linux or Windows 10/11. On Windows, use [Windows Terminal](https://aka.ms/terminal) for the
   best results.
+- Optional: [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`, `apt install ffmpeg`) to play voice
+  notes in the interface and draw their waveform (mpv also plays them).
 
 ## Install
 

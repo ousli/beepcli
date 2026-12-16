@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "beepcli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "beepcli-core",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "beepcli-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

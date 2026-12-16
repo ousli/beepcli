@@ -13,7 +13,7 @@ categories = ["command-line-utilities"]
 
 [dependencies]
 anyhow = "1.0.105"
-beepcli-core = { version = "0.1.0", path = "../beepcli-core" }
+beepcli-core = { version = "0.2.0", path = "../beepcli-core" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
