@@ -14,6 +14,7 @@ use ratatui_image::picker::Picker;
 
 use super::editor::Editor;
 use super::gallery::Gallery;
+use super::voice::Waveform;
 use crate::cli::Inbox;
 use crate::commands::chats::sort_recent;
 use crate::commands::messages::sort_chronologically;
@@ -75,6 +76,11 @@ pub enum Event {
     },
     /// A file opened with the default application, or why it could not be.
     Opened(Result<(), String>),
+    /// The waveform of a voice note, or `None` if it cannot be computed.
+    WaveformLoaded {
+        url: String,
+        wave: Option<Arc<Waveform>>,
+    },
     Playback {
         id: u64,
         state: Playback,
@@ -83,7 +89,10 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Playback {
-    Started,
+    /// Playing from `at`.
+    Started {
+        at: Duration,
+    },
     Ended,
     Failed(String),
 }
@@ -142,12 +151,17 @@ pub enum Task {
     Open {
         file: MediaFile,
     },
-    /// Plays an audio file, stopping the one playing.
+    LoadWaveform {
+        url: String,
+        file: MediaFile,
+    },
+    /// Plays an audio file from `from`, stopping the one playing, or resumes playback `id`.
     Play {
         id: u64,
         file: MediaFile,
+        from: Duration,
     },
-    StopPlayback,
+    PausePlayback,
 }
 
 impl Task {
@@ -349,14 +363,44 @@ pub struct Areas {
     pub compose: Rect,
 }
 
-/// The audio file being played.
+/// The audio file being played, or paused.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Playing {
     pub id: u64,
     pub message_id: String,
     pub index: usize,
-    /// `None` until the player starts (the file may have to be downloaded first).
-    pub started: Option<Instant>,
+    pub file: MediaFile,
+    pub state: PlayState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlayState {
+    /// Until the player starts (the file may have to be downloaded first).
+    Preparing {
+        from: Duration,
+    },
+    Playing {
+        since: Instant,
+        from: Duration,
+    },
+    Paused {
+        at: Duration,
+    },
+}
+
+impl Playing {
+    /// How far the playback is.
+    pub fn position(&self) -> Duration {
+        match self.state {
+            PlayState::Preparing { from } => from,
+            PlayState::Playing { since, from } => from + since.elapsed(),
+            PlayState::Paused { at } => at,
+        }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        matches!(self.state, PlayState::Playing { .. })
+    }
 }
 
 pub struct Options {
@@ -532,6 +576,10 @@ impl App {
                 }
                 Vec::new()
             }
+            Event::WaveformLoaded { url, wave } => {
+                self.gallery.wave_loaded(url, wave);
+                Vec::new()
+            }
             Event::Playback { id, state } => {
                 self.on_playback(id, state);
                 Vec::new()
@@ -544,6 +592,8 @@ impl App {
         let mut tasks: Vec<Task> = (self.gallery.take_wanted().into_iter())
             .map(|url| Task::LoadPreview { url })
             .collect();
+        tasks
+            .extend((self.gallery.take_wanted_waves().into_iter()).map(|(url, file)| Task::LoadWaveform { url, file }));
         if !self.loading_chats
             && self.search.is_none()
             && self.next_page.is_some()
@@ -1329,7 +1379,7 @@ impl App {
         vec![Task::Open { file: (&a).into() }]
     }
 
-    /// Plays or stops an audio file; other files are opened.
+    /// Plays, pauses or resumes an audio file; other files are opened.
     fn play(&mut self, index: Option<usize>) -> Vec<Task> {
         let Some((message_id, index, a)) = self.selected_attachment(index, true) else {
             return Vec::new();
@@ -1337,21 +1387,41 @@ impl App {
         if !a.is_audio() {
             return self.open_file(Some(index));
         }
-        if let Some(playing) = self.playing.take()
+        if let Some(playing) = self.playing.as_mut()
             && playing.message_id == message_id
             && playing.index == index
         {
-            return vec![Task::StopPlayback];
+            return match playing.state {
+                PlayState::Preparing { .. } => Vec::new(),
+                PlayState::Playing { .. } => {
+                    playing.state = PlayState::Paused { at: playing.position() };
+                    vec![Task::PausePlayback]
+                }
+                PlayState::Paused { at } => {
+                    playing.state = PlayState::Preparing { from: at };
+                    vec![Task::Play {
+                        id: playing.id,
+                        file: playing.file.clone(),
+                        from: at,
+                    }]
+                }
+            };
         }
         let id = self.next_play_id;
         self.next_play_id += 1;
+        let file = MediaFile::from(&a);
         self.playing = Some(Playing {
             id,
             message_id,
             index,
-            started: None,
+            file: file.clone(),
+            state: PlayState::Preparing { from: Duration::ZERO },
         });
-        vec![Task::Play { id, file: (&a).into() }]
+        vec![Task::Play {
+            id,
+            file,
+            from: Duration::ZERO,
+        }]
     }
 
     fn on_playback(&mut self, id: u64, state: Playback) {
@@ -1359,7 +1429,12 @@ impl App {
             return;
         };
         match state {
-            Playback::Started => playing.started = Some(Instant::now()),
+            Playback::Started { at } => {
+                playing.state = PlayState::Playing {
+                    since: Instant::now(),
+                    from: at,
+                }
+            }
             Playback::Ended => self.playing = None,
             Playback::Failed(e) => {
                 self.playing = None;
@@ -2085,26 +2160,38 @@ mod tests {
     }
 
     #[test]
-    fn voice_notes_play_and_stop_and_files_open() {
+    fn voice_notes_play_pause_and_resume_and_files_open() {
         let mut app = with_files();
         let voice = MediaFile {
             src_url: None,
             id: Some("mxc://x/voice".into()),
             file_name: None,
         };
-        assert_eq!(
-            app.update(key(KeyCode::Char('p'))),
+        let play = |id, from| {
             vec![Task::Play {
-                id: 1,
-                file: voice.clone()
+                id,
+                file: voice.clone(),
+                from,
             }]
-        );
+        };
+        assert_eq!(app.update(key(KeyCode::Char('p'))), play(1, Duration::ZERO));
+        // Nothing to pause until the player starts.
+        assert!(app.update(key(KeyCode::Char('p'))).is_empty());
+        let at = Duration::from_secs(2);
         app.update(Event::Playback {
             id: 1,
-            state: Playback::Started,
+            state: Playback::Started { at },
         });
-        assert!(app.playing.as_ref().is_some_and(|p| p.started.is_some()));
-        assert_eq!(app.update(key(KeyCode::Char('p'))), vec![Task::StopPlayback]);
+        assert!(app.playing.as_ref().is_some_and(Playing::is_playing));
+        assert_eq!(app.update(key(KeyCode::Char('p'))), vec![Task::PausePlayback]);
+        let paused = app.playing.as_ref().map(Playing::position).unwrap();
+        assert!(paused >= at && paused < at + Duration::from_secs(1));
+        assert!(matches!(app.playing.as_ref().unwrap().state, PlayState::Paused { .. }));
+        assert_eq!(app.update(key(KeyCode::Char('p'))), play(1, paused));
+        app.update(Event::Playback {
+            id: 1,
+            state: Playback::Ended,
+        });
         assert_eq!(app.playing, None);
 
         // A playback replaced by another one reports nothing.
@@ -2114,11 +2201,6 @@ mod tests {
             state: Playback::Failed("stale".into()),
         });
         assert_eq!(app.playing.as_ref().map(|p| p.id), Some(2));
-        app.update(Event::Playback {
-            id: 2,
-            state: Playback::Ended,
-        });
-        assert_eq!(app.playing, None);
 
         // `o` opens; `p` on a photo opens it too.
         app.update(key(KeyCode::Up));
@@ -2136,14 +2218,24 @@ mod tests {
     #[test]
     fn previews_load_once_visible_and_files_can_be_clicked() {
         let mut app = with_files();
-        let first = screen(&mut app, 100, 30);
-        assert!(first.contains("[voice note] 0:12"), "{first}");
+        screen(&mut app, 100, 30);
         assert_eq!(
             app.after_draw(),
-            vec![Task::LoadPreview {
-                url: "mxc://x/photo".into()
-            }]
+            vec![
+                Task::LoadPreview {
+                    url: "mxc://x/photo".into()
+                },
+                Task::LoadWaveform {
+                    url: "mxc://x/voice".into(),
+                    file: MediaFile {
+                        src_url: None,
+                        id: Some("mxc://x/voice".into()),
+                        file_name: None,
+                    },
+                },
+            ]
         );
+        screen(&mut app, 100, 30);
         assert!(app.after_draw().is_empty(), "loaded only once");
 
         let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(200, 100, image::Rgb([255, 0, 0])));
@@ -2175,5 +2267,42 @@ mod tests {
         assert!(photo.height > 1, "the whole preview is clickable");
         assert!(matches!(&app.update(click(photo))[..], [Task::Open { .. }]));
         assert_eq!(app.open_conversation().unwrap().selected.as_deref(), Some("m1"));
+    }
+
+    #[test]
+    fn voice_notes_show_their_waveform_and_whether_they_play() {
+        let mut app = with_files();
+        let voice_line = |app: &mut App| {
+            let drawn = screen(app, 100, 30);
+            drawn
+                .lines()
+                .find(|l| l.contains("0:12"))
+                .unwrap()
+                .trim_matches([' ', '│', '▌'])
+                .to_owned()
+        };
+        // 12.4 s: 19 bars, flat until the waveform is computed.
+        assert_eq!(voice_line(&mut app), format!("▶ {} 0:12", "▁".repeat(19)));
+        let levels = (0..100).map(|i| if i < 50 { 0.0 } else { 1.0 }).collect();
+        app.update(Event::WaveformLoaded {
+            url: "mxc://x/voice".into(),
+            wave: Some(Arc::new(Waveform { levels, duration: 12.4 })),
+        });
+        let bars = format!("{}{}", "▁".repeat(9), "█".repeat(10));
+        assert_eq!(voice_line(&mut app), format!("▶ {bars} 0:12"));
+
+        app.update(key(KeyCode::Char('p')));
+        assert_eq!(voice_line(&mut app), format!("⋯ {bars} 0:00 / 0:12"));
+        app.update(Event::Playback {
+            id: 1,
+            state: Playback::Started {
+                at: Duration::from_secs(6),
+            },
+        });
+        assert_eq!(voice_line(&mut app), format!("⏸ {bars} 0:06 / 0:12"));
+        assert!(screen(&mut app, 100, 30).contains("p pause"));
+        app.update(key(KeyCode::Char('p')));
+        assert_eq!(voice_line(&mut app), format!("▶ {bars} 0:06 / 0:12"));
+        assert!(screen(&mut app, 100, 30).contains("p play"));
     }
 }

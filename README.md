@@ -268,8 +268,10 @@ below 80 columns), both updated live, with a composer at the bottom. Press `?` f
   `--read-only` nothing is ever sent or marked.
 - The mouse scrolls and selects; `--no-mouse` leaves it to the terminal to select text.
 - Files: images (and video posters) are previewed in the conversation. `o` (or a click) opens the
-  selected message's file with the default app; `p` (or a click on a voice note) plays it and `p` again
-  stops it. `--no-images` turns previews off.
+  selected message's file with the default app. `--no-images` turns previews off.
+- Voice notes show as a waveform with their length (`▶ ▂▅▇▆▃▂▅▇▅▃ 0:12`). `p` (or a click) plays
+  one, `p` again pauses and resumes it: `⏸` while it plays, and the waveform fills up in colour as it
+  goes. The waveform is computed with `ffmpeg`; without it, a flat line is shown.
 - Previews use the terminal's graphics protocol when it has one (Kitty, Ghostty, WezTerm, iTerm2, or
   Sixel), and coloured half-blocks otherwise (Terminal.app).
 - Playing audio needs `ffplay` (from ffmpeg) or `mpv`; on macOS, `afplay` plays the formats it knows
@@ -327,7 +329,7 @@ cleared on reboot: log in again, or set `BEEPCLI_TOKEN`.
   since the binary changes).
 - **Linux: logged out after a reboot**: the kernel keyring is cleared on reboot; log in again or set
   `BEEPCLI_TOKEN`.
-- **Voice notes do not play in the interface**: install ffmpeg (`brew install ffmpeg`, `apt install
+- **Voice notes do not play, or show a flat line, in the interface**: install ffmpeg (`brew install ffmpeg`, `apt install
   ffmpeg`) or mpv, or set `BEEPCLI_PLAYER`.
 - **Image previews look blocky**: the terminal has no graphics protocol; try Kitty, Ghostty, WezTerm or
   iTerm2, or turn them off with `--no-images`.

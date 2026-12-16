@@ -11,8 +11,9 @@ All notable changes to beepcli are listed here. The format follows
 - Attachments show as real links: commands that print messages (`messages`, `search`, `tail`,
   `follow`, and chat previews in JSON) ask Beeper Desktop for the file and print its local `file://`
   URL instead of a placeholder; in JSON, `srcURL` holds that URL.
-- Interface: image and video previews in the conversation, `o` or a click to open a file, `p` or a
-  click to play a voice note (with `ffplay`, `mpv`, `afplay` or `BEEPCLI_PLAYER`), `--no-images`.
+- Interface: image and video previews in the conversation, `o` or a click to open a file,
+  `--no-images`. Voice notes show as a waveform (computed with ffmpeg) that fills up as they play;
+  `p` or a click plays, pauses and resumes them (with `ffplay`, `mpv`, `afplay` or `BEEPCLI_PLAYER`).
 
 ### Changed
 

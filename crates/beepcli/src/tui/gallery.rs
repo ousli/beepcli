@@ -1,4 +1,4 @@
-//! Image previews in the conversation, and the files that can be clicked.
+//! Image previews and voice note waveforms in the conversation, and the files that can be clicked.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,6 +9,9 @@ use ratatui::layout::{Rect, Size};
 use ratatui_image::picker::Picker;
 use ratatui_image::protocol::Protocol;
 use ratatui_image::{FontSize, Resize};
+
+use super::voice::Waveform;
+use crate::media::MediaFile;
 
 /// Largest preview, in terminal cells.
 pub const MAX_COLS: u16 = 40;
@@ -21,6 +24,12 @@ const KEEP: usize = 64;
 pub enum Preview {
     Loading,
     Ready(Arc<DynamicImage>),
+    Failed,
+}
+
+enum Wave {
+    Loading,
+    Ready(Arc<Waveform>),
     Failed,
 }
 
@@ -43,6 +52,10 @@ pub struct Gallery {
     pub wanted: Vec<String>,
     /// Files drawn, set by the UI.
     pub links: Vec<Link>,
+    /// Waveforms of voice notes, by URL.
+    waves: HashMap<String, Wave>,
+    /// Waveforms drawn but not loaded yet, set by the UI.
+    wanted_waves: Vec<(String, MediaFile)>,
 }
 
 /// URL of the image to preview for an attachment: the image itself, or a video's poster frame.
@@ -99,6 +112,33 @@ impl Gallery {
             self.previews.insert(url.clone(), Preview::Loading);
         }
         urls
+    }
+
+    pub fn waveform(&self, url: &str) -> Option<&Waveform> {
+        match self.waves.get(url) {
+            Some(Wave::Ready(wave)) => Some(wave),
+            _ => None,
+        }
+    }
+
+    /// Notes that the UI shows the voice note at `url`, to compute its waveform after the draw.
+    pub fn want_wave(&mut self, url: &str, file: &MediaFile) {
+        if !self.waves.contains_key(url) && !self.wanted_waves.iter().any(|(u, _)| u == url) {
+            self.wanted_waves.push((url.to_owned(), file.clone()));
+        }
+    }
+
+    /// Waveforms to compute now; they are marked as loading.
+    pub fn take_wanted_waves(&mut self) -> Vec<(String, MediaFile)> {
+        let wanted = std::mem::take(&mut self.wanted_waves);
+        for (url, _) in &wanted {
+            self.waves.insert(url.clone(), Wave::Loading);
+        }
+        wanted
+    }
+
+    pub fn wave_loaded(&mut self, url: String, wave: Option<Arc<Waveform>>) {
+        self.waves.insert(url, wave.map_or(Wave::Failed, Wave::Ready));
     }
 
     pub fn loaded(&mut self, url: String, image: Option<Arc<DynamicImage>>) {

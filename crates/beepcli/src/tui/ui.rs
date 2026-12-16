@@ -11,9 +11,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::app::{App, Compose, Conversation, Focus, Modal, PendingState, Playing, QUICK_REACTIONS, Source};
+use super::app::{App, Compose, Conversation, Focus, Modal, PendingState, PlayState, Playing, QUICK_REACTIONS, Source};
 use super::gallery::{Gallery, Link};
+use super::voice::{self, Waveform};
 use crate::format::{self, one_line, truncate};
+use crate::media::MediaFile;
 
 const ACCENT: Color = Color::Cyan;
 const ME: Color = Color::Green;
@@ -279,7 +281,15 @@ fn draw_messages(f: &mut Frame, app: &mut App, chat_id: &str, area: Rect) {
         };
         if m.is_deleted != Some(true) && !m.attachments.is_empty() {
             actions += if m.attachments.iter().any(Attachment::is_audio) {
-                " · p play · o open"
+                if app
+                    .playing
+                    .as_ref()
+                    .is_some_and(|p| p.message_id == m.id && p.is_playing())
+                {
+                    " · p pause · o open"
+                } else {
+                    " · p play · o open"
+                }
             } else {
                 " · o open"
             };
@@ -337,6 +347,9 @@ fn draw_messages(f: &mut Frame, app: &mut App, chat_id: &str, area: Rect) {
             message_id: file.message_id,
             index: file.index,
         });
+        if let Some((url, file)) = &file.wave {
+            app.gallery.want_wave(url, file);
+        }
         let Some(url) = file.preview else {
             continue;
         };
@@ -368,6 +381,8 @@ struct FileArea {
     index: usize,
     /// URL of the image drawn over these lines.
     preview: Option<String>,
+    /// URL and file of a voice note whose waveform is not computed yet.
+    wave: Option<(String, MediaFile)>,
 }
 
 /// Lines of the conversation for `width` columns.
@@ -480,7 +495,7 @@ fn conversation_lines(
         }
         for (index, a) in m.attachments.iter().enumerate().filter(|_| !deleted) {
             let playing = playing.filter(|p| p.message_id == m.id && p.index == index);
-            let label = truncate(&file_label(a, playing), body_width);
+            let label = truncate(&file_label(a), body_width);
             let mut file = FileArea {
                 line: lines.len(),
                 rows: 1,
@@ -488,7 +503,22 @@ fn conversation_lines(
                 message_id: m.id.clone(),
                 index,
                 preview: None,
+                wave: None,
             };
+            if a.is_audio() {
+                let url = a.source().unwrap_or_default();
+                let wave = gallery.waveform(url);
+                if wave.is_none() && a.is_voice_note == Some(true) && !url.is_empty() {
+                    file.wave = Some((url.to_owned(), a.into()));
+                }
+                let spans = audio_spans(a, playing, wave, body_width);
+                file.cols = spans.iter().map(Span::width).sum::<usize>() as u16;
+                let mut line = vec![gutter.clone(), Span::raw("  ")];
+                line.extend(spans);
+                lines.push(Line::from(line));
+                files.push(file);
+                continue;
+            }
             if let Some((url, cols, rows)) = gallery.size_for(a, body_width as u16) {
                 // The label shows until the image is drawn over it.
                 lines.push(Line::from(vec![
@@ -503,11 +533,7 @@ fn conversation_lines(
                 file.cols = cols.max(file.cols);
                 file.preview = Some(url);
             } else {
-                let style = if playing.is_some() {
-                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new().fg(ACCENT).add_modifier(Modifier::UNDERLINED)
-                };
+                let style = Style::new().fg(ACCENT).add_modifier(Modifier::UNDERLINED);
                 lines.push(Line::from(vec![
                     gutter.clone(),
                     Span::raw("  "),
@@ -560,27 +586,67 @@ fn conversation_lines(
 }
 
 /// `[voice note] 0:12`, or `[voice note] ▶ 0:03 / 0:12` while it plays.
-fn file_label(a: &Attachment, playing: Option<&Playing>) -> String {
+fn file_label(a: &Attachment) -> String {
     let mut label = format::attachment_label(a);
-    if matches!(a.kind.as_str(), "video" | "audio")
-        && a.is_voice_note != Some(true)
+    if a.kind == "video"
         && let Some(name) = a.file_name.as_deref()
     {
         label = format!("{label} {}", one_line(name));
     }
-    let total = a.duration.filter(|d| *d > 0.0).map(clock);
-    match (playing, total) {
-        (Some(Playing { started: None, .. }), _) => label + " ⋯",
-        (Some(Playing { started: Some(at), .. }), total) => {
-            let elapsed = clock(at.elapsed().as_secs_f64());
-            match total {
-                Some(total) => format!("{label} ▶ {elapsed} / {total}"),
-                None => format!("{label} ▶ {elapsed}"),
-            }
-        }
-        (None, Some(total)) => format!("{label} {total}"),
-        (None, None) => label,
+    match a.duration.filter(|d| *d > 0.0) {
+        Some(total) => format!("{label} {}", clock(total)),
+        None => label,
     }
+}
+
+/// An audio file: ▶ (⏸ while playing, ⋯ while starting), then the waveform of a voice note (the
+/// part played in colour) or the file's name, then the time.
+fn audio_spans(a: &Attachment, playing: Option<&Playing>, wave: Option<&Waveform>, width: usize) -> Vec<Span<'static>> {
+    let total = a.duration.or(wave.map(|w| w.duration)).filter(|d| *d > 0.0);
+    let position = playing.map(|p| p.position().as_secs_f64());
+    let icon = match playing.map(|p| p.state) {
+        Some(PlayState::Preparing { .. }) => "⋯",
+        Some(PlayState::Playing { .. }) => "⏸",
+        _ => "▶",
+    };
+    let time = match (position, total) {
+        (Some(at), Some(total)) => format!("{} / {}", clock(at.min(total)), clock(total)),
+        (Some(at), None) => clock(at),
+        (None, Some(total)) => clock(total),
+        (None, None) => String::new(),
+    };
+    let accent = Style::new().fg(ACCENT);
+    let mut spans = vec![Span::styled(format!("{icon} "), accent.add_modifier(Modifier::BOLD))];
+    if a.is_voice_note == Some(true) {
+        let room = width.saturating_sub(2 + time.width() + 1);
+        let bars: Vec<char> = voice::bars(wave, voice::width(total, room)).chars().collect();
+        let played = match (position, total) {
+            (Some(at), Some(total)) => ((at / total).min(1.0) * bars.len() as f64).round() as usize,
+            _ => 0,
+        };
+        let (done, rest) = bars.split_at(played);
+        spans.push(Span::styled(done.iter().collect::<String>(), accent));
+        let rest_style = if playing.is_some() {
+            Style::new().fg(Color::DarkGray)
+        } else {
+            accent
+        };
+        spans.push(Span::styled(rest.iter().collect::<String>(), rest_style));
+    } else {
+        let mut label = format::attachment_label(a);
+        if let Some(name) = a.file_name.as_deref() {
+            label = format!("{label} {}", one_line(name));
+        }
+        let room = width.saturating_sub(2 + time.width() + 1);
+        spans.push(Span::styled(
+            truncate(&label, room),
+            accent.add_modifier(Modifier::UNDERLINED),
+        ));
+    }
+    if !time.is_empty() {
+        spans.push(Span::styled(format!(" {time}"), dim()));
+    }
+    spans
 }
 
 /// `1:05`
@@ -815,7 +881,7 @@ const HELP: &[(&str, &str)] = &[
     ("+", "React (1–6 quick reactions, or type one)"),
     ("e / d", "Edit / delete my message"),
     ("o / click", "Open the file in its app"),
-    ("p / click", "Play / stop a voice note"),
+    ("p / click", "Play / pause a voice note"),
     ("Esc", "Back to the chat list"),
     ("", "Composer"),
     ("↵", "Send"),

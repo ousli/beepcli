@@ -7,6 +7,7 @@ mod app;
 mod editor;
 mod gallery;
 mod ui;
+mod voice;
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -33,6 +34,8 @@ use crate::resolve::{self, OnDuplicate};
 use app::{App, Event, Options, Playback, Source, Task};
 
 const CHAT_PAGE: u32 = 50;
+/// How often the progress of the audio playing is redrawn.
+const PROGRESS: Duration = Duration::from_millis(250);
 /// Largest image downloaded for a preview.
 const MAX_PREVIEW: usize = 30_000_000;
 
@@ -150,6 +153,8 @@ async fn event_loop(
             },
             Some(event) = rx.recv() => event,
             _ = tick.tick() => Event::Tick,
+            // Redraws the progress of the audio playing.
+            _ = tokio::time::sleep(PROGRESS), if app.playing.as_ref().is_some_and(app::Playing::is_playing) => continue,
         };
         runner.spawn(app.update(event));
         // Apply everything already waiting before drawing again.
@@ -213,12 +218,19 @@ impl Runner {
             let client = self.client.clone();
             let tx = self.tx.clone();
             match task {
-                Task::StopPlayback => self.stop_playback(0),
-                Task::Play { id, file } => {
+                Task::PausePlayback => self.pause_playback(),
+                Task::Play { id, file, from } => {
+                    if self.resume_playback(id) {
+                        let _ = tx.send(Event::Playback {
+                            id,
+                            state: Playback::Started { at: from },
+                        });
+                        continue;
+                    }
                     self.stop_playback(id);
                     let player = self.player.clone();
                     tokio::spawn(async move {
-                        let state = play(&client, &player, id, &file, &tx).await;
+                        let state = play(&client, &player, id, &file, from, &tx).await;
                         if let Some(state) = state {
                             let _ = tx.send(Event::Playback { id, state });
                         }
@@ -234,24 +246,69 @@ impl Runner {
         }
     }
 
+    fn lock_player(&self) -> std::sync::MutexGuard<'_, Player> {
+        self.player.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Stops the audio playing, and wants playback `next` instead (0 for none).
     fn stop_playback(&self, next: u64) {
-        let mut player = self.player.lock().unwrap_or_else(|e| e.into_inner());
+        let mut player = self.lock_player();
         player.current = next;
-        if let Some(mut child) = player.child.take() {
+        player.stop();
+    }
+
+    /// Suspends the player (Unix), or stops it: it then starts again where it was paused.
+    fn pause_playback(&self) {
+        let mut player = self.lock_player();
+        #[cfg(unix)]
+        if let Some(child) = &player.child
+            && signal(child, libc::SIGSTOP)
+        {
+            return;
+        }
+        player.stop();
+    }
+
+    /// Resumes playback `id` if its player is suspended.
+    fn resume_playback(&self, id: u64) -> bool {
+        let player = self.lock_player();
+        #[cfg(unix)]
+        if player.current == id
+            && let Some(child) = &player.child
+        {
+            return signal(child, libc::SIGCONT);
+        }
+        let _ = (player, id);
+        false
+    }
+}
+
+impl Player {
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
 }
 
-/// Plays an audio file until it ends or another playback is wanted. Returns how it ended, if this
-/// playback is still the one wanted.
+#[cfg(unix)]
+fn signal(child: &Child, signal: libc::c_int) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(child.id()) else {
+        return false;
+    };
+    // SAFETY: `kill` only sends a signal; the child is not waited for yet, so its PID is not reused.
+    unsafe { libc::kill(pid, signal) == 0 }
+}
+
+/// Plays an audio file from `from` until it ends, is paused or another playback is wanted. Returns
+/// how it ended, if this playback is still the one wanted.
 async fn play(
     client: &Client,
     player: &Mutex<Player>,
     id: u64,
     file: &MediaFile,
+    from: Duration,
     tx: &UnboundedSender<Event>,
 ) -> Option<Playback> {
     let lock = || player.lock().unwrap_or_else(|e| e.into_inner());
@@ -262,7 +319,7 @@ async fn play(
         },
         Err(e) => return Some(Playback::Failed(format!("Cannot get the file: {e:#}"))),
     };
-    let Some(mut cmd) = media::player(&path) else {
+    let Some((mut cmd, at)) = media::player(&path, from) else {
         return Some(Playback::Failed(
             "No audio player found: install ffmpeg (ffplay) or mpv, or set BEEPCLI_PLAYER".into(),
         ));
@@ -283,7 +340,7 @@ async fn play(
     }
     let _ = tx.send(Event::Playback {
         id,
-        state: Playback::Started,
+        state: Playback::Started { at },
     });
     loop {
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -441,7 +498,19 @@ async fn execute(client: &Client, account_ids: &[String], task: Task) -> Event {
             };
             Event::Opened(result)
         }
-        Task::Play { .. } | Task::StopPlayback => unreachable!("run by Runner::spawn"),
+        Task::LoadWaveform { url, file } => {
+            let path = media::local_copy(client, &file).await.ok();
+            let wave = match path.as_deref().and_then(media::local_file) {
+                Some(path) => tokio::task::spawn_blocking(move || voice::decode(&path))
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(Arc::new),
+                None => None,
+            };
+            Event::WaveformLoaded { url, wave }
+        }
+        Task::Play { .. } | Task::PausePlayback => unreachable!("run by Runner::spawn"),
     }
 }
 

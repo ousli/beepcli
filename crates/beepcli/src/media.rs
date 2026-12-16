@@ -182,26 +182,42 @@ fn cache_path(url: &str, file_name: Option<&str>) -> anyhow::Result<PathBuf> {
         .join(format!("{:016x}{ext}", hasher.finish())))
 }
 
-/// A program to play an audio file: `$BEEPCLI_PLAYER`, else ffplay, mpv or (for the formats it
-/// knows) afplay. `None` if none is installed.
-pub fn player(path: &Path) -> Option<std::process::Command> {
+/// A program to play an audio file from `from`: `$BEEPCLI_PLAYER`, else ffplay, mpv or (for the
+/// formats it knows) afplay, and where it starts (only ffplay and mpv can start past the
+/// beginning). `None` if none is installed.
+pub fn player(path: &Path, from: std::time::Duration) -> Option<(std::process::Command, std::time::Duration)> {
     use std::process::Command;
-    let with = |program: &Path, args: &[&str]| {
+    use std::time::Duration;
+    // `seek` gives the arguments to start at `from`, for the players that can.
+    let with = |program: &Path, args: &[&str], seek: &[String]| {
         let mut cmd = Command::new(program);
-        cmd.args(args).arg(path);
-        cmd
+        cmd.args(args);
+        let start = if from.is_zero() || seek.is_empty() {
+            Duration::ZERO
+        } else {
+            cmd.args(seek);
+            from
+        };
+        cmd.arg(path);
+        (cmd, start)
     };
+    let secs = format!("{:.2}", from.as_secs_f64());
     if let Some(custom) = std::env::var("BEEPCLI_PLAYER").ok().filter(|v| !v.trim().is_empty()) {
         let mut words = custom.split_whitespace();
         let mut cmd = Command::new(words.next()?);
         cmd.args(words).arg(path);
-        return Some(cmd);
+        return Some((cmd, Duration::ZERO));
     }
     if let Some(ffplay) = find_program("ffplay") {
-        return Some(with(&ffplay, &["-nodisp", "-autoexit", "-loglevel", "quiet"]));
+        let args = ["-nodisp", "-autoexit", "-loglevel", "quiet"];
+        return Some(with(&ffplay, &args, &["-ss".into(), secs]));
     }
     if let Some(mpv) = find_program("mpv") {
-        return Some(with(&mpv, &["--no-video", "--really-quiet"]));
+        return Some(with(
+            &mpv,
+            &["--no-video", "--really-quiet"],
+            &[format!("--start={secs}")],
+        ));
     }
     // afplay (macOS) cannot read Ogg/Opus, the format of most voice notes.
     let ext = path
@@ -212,12 +228,12 @@ pub fn player(path: &Path) -> Option<std::process::Command> {
     if !matches!(ext.as_str(), "ogg" | "oga" | "opus" | "webm")
         && let Some(afplay) = find_program("afplay")
     {
-        return Some(with(&afplay, &[]));
+        return Some(with(&afplay, &[], &[]));
     }
     None
 }
 
-fn find_program(name: &str) -> Option<PathBuf> {
+pub fn find_program(name: &str) -> Option<PathBuf> {
     let names = if cfg!(windows) {
         vec![format!("{name}.exe")]
     } else {
